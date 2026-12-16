@@ -1,8 +1,5 @@
 name: Android APK Build
-
-on:
-  workflow_dispatch:
-
+on: workflow_dispatch
 jobs:
   build:
     runs-on: ubuntu-22.04

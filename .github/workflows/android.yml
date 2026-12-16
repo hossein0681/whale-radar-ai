@@ -18,7 +18,7 @@ jobs:
       - name: Extract project
         run: unzip -o whale_radar_android.zip -d .
 
-      - name: Build APK
+      - name: Prepare Android SDK and build
         run: |
           docker pull ghcr.io/kivy/buildozer:latest
 
@@ -27,7 +27,28 @@ jobs:
             -w /home/user/hostcwd \
             --entrypoint /bin/bash \
             ghcr.io/kivy/buildozer:latest \
-            -c 'yes | buildozer android debug'
+            -c '
+              SDK=/root/.buildozer/android/platform/android-sdk
+
+              yes | "$SDK/tools/bin/sdkmanager" \
+                --sdk_root="$SDK" \
+                "platform-tools" \
+                "platforms;android-35" \
+                "build-tools;35.0.0"
+
+              yes | "$SDK/tools/bin/sdkmanager" --licenses
+
+              python -c "
+from pathlib import Path
+p = Path(\"buildozer.spec\")
+s = p.read_text()
+if \"android.skip_update\" not in s:
+    s = s.replace(\"[app]\", \"[app]\\nandroid.skip_update = True\", 1)
+p.write_text(s)
+"
+
+              yes | buildozer android debug
+            '
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

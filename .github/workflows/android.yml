@@ -25,7 +25,29 @@ jobs:
             -v "$GITHUB_WORKSPACE/android_app":/home/user/hostcwd \
             -w /home/user/hostcwd \
             ghcr.io/kivy/buildozer:latest \
-            bash -c "sed -i '/build_tools_versions.append(parse(version))/i\                if any(x in version.lower() for x in [\"rc\", \"beta\", \"alpha\"]): continue' /home/user/.venv/lib/python*/site-packages/buildozer/targets/android.py && buildozer android debug"
+            bash -lc '
+          python - <<'"'"'PY'"'"'
+          import glob
+          from pathlib import Path
+
+          files = glob.glob("/home/user/.venv/lib/python*/site-packages/buildozer/targets/android.py")
+          if not files:
+              raise SystemExit("Buildozer source not found")
+
+          p = Path(files[0])
+          s = p.read_text()
+          old = "            build_tools_versions.append(parse(version))"
+          new = """            if not any(x in version.lower() for x in ("rc", "beta", "alpha")):
+                build_tools_versions.append(parse(version))"""
+
+          if old not in s:
+              raise SystemExit("Build-tools code not found")
+
+          p.write_text(s.replace(old, new, 1))
+          print("Stable SDK filter installed")
+          PY
+          buildozer android debug
+          '
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

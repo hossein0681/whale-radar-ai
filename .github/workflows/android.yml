@@ -10,6 +10,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -18,14 +19,16 @@ jobs:
         run: unzip -o whale_radar_android.zip -d .
 
       - name: Build APK
-        uses: ArtemSBulgakov/buildozer-action@v1
-        id: buildozer
-        with:
-          workdir: android_app
-          buildozer_version: stable
+        run: |
+          docker pull ghcr.io/kivy/buildozer:latest
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/android_app":/home/user/hostcwd \
+            -w /home/user/hostcwd \
+            ghcr.io/kivy/buildozer:latest \
+            android debug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: WHALE-RADAR-AI-APK
-          path: ${{ steps.buildozer.outputs.filename }}
+          path: android_app/bin/*.apk

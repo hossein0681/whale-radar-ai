@@ -21,15 +21,17 @@ jobs:
       - name: Build APK
         run: |
           docker pull ghcr.io/kivy/buildozer:latest
+
           docker run --rm \
             -v "$GITHUB_WORKSPACE/android_app":/home/user/hostcwd \
             -w /home/user/hostcwd \
             --entrypoint /bin/bash \
             ghcr.io/kivy/buildozer:latest \
-            -c 'buildozer android debug'
+            -c 'yes | buildozer android debug'
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: WHALE-RADAR-AI-APK
           path: android_app/bin/*.apk
+          if-no-files-found: error

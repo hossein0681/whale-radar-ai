@@ -1,35 +1,34 @@
 
-name: Build Android APK
+[app]
 
-on:
-  workflow_dispatch:
+title = WHALE RADAR AI
+package.name = whaleradarai
+package.domain = org.mis
 
-jobs:
-  build:
-    runs-on: ubuntu-22.04
+source.dir = .
+source.include_exts = py,png,jpg,kv,atlas,json,txt
 
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+version = 1.0
 
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip python3-venv autoconf libtool pkg-config zlib1g-dev libncurses5-dev libffi-dev libssl-dev cmake
+requirements = python3,kivy,requests
 
-      - name: Install Buildozer
-        run: |
-          python3 -m pip install --user --break-system-packages buildozer cython==0.29.36
+orientation = portrait
+fullscreen = 0
 
-      - name: Build APK
-        working-directory: android_app
-        run: |
-          export PATH="$HOME/.local/bin:$PATH"
-          buildozer android debug
+android.permissions = INTERNET
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: WHALE-RADAR-AI
-          path: android_app/bin/*.apk
-          if-no-files-found: error
+android.api = 35
+android.minapi = 23
+android.ndk = 27b
+android.build_tools_version = 35.0.0
+android.accept_sdk_license = True
+android.skip_update = True
+
+android.archs = arm64-v8a
+
+android.private_storage = True
+
+[buildozer]
+
+log_level = 2
+warn_on_root = 1

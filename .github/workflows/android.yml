@@ -1,4 +1,5 @@
-name: Build WHALE RADAR AI APK
+
+name: Android APK Build
 
 on:
   workflow_dispatch:
@@ -11,10 +12,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip python3-venv autoconf libtool pkg-config zlib1g-dev libncurses5-dev libffi-dev libssl-dev cmake
+          sudo apt-get install -y git zip unzip python3-pip python3-venv autoconf libtool pkg-config zlib1g-dev libncurses5-dev libffi-dev libssl-dev cmake
 
       - name: Install Buildozer
         run: |
@@ -29,6 +36,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: WHALE-RADAR-AI-APK
+          name: WHALE-RADAR-AI
           path: android_app/bin/*.apk
           if-no-files-found: error

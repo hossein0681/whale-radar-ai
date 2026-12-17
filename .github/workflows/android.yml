@@ -1,4 +1,4 @@
-name: Test
+name: Test Workflow
 
 'on':
   workflow_dispatch:

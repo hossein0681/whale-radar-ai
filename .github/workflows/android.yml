@@ -27,7 +27,6 @@ jobs:
       - name: Prepare Android SDK
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
-          echo "SDKMANAGER=$SDKMANAGER"
           test -n "$SDKMANAGER"
 
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
@@ -51,20 +50,12 @@ jobs:
           pip install --upgrade pip
           pip install buildozer cython==0.29.36
 
-      - name: Check project files
+      - name: Check and prepare project
         run: |
           test -f android_app/app.py
           test -f android_app/buildozer.spec
-
-      - name: Prepare main.py
-        run: |
+          python -m py_compile android_app/app.py
           cp android_app/app.py android_app/main.py
-          test -f android_app/main.py
-
-      - name: Remove old p4a
-        run: |
-          rm -rf android_app/.buildozer/android/platform/python-for-android
-          rm -rf "$HOME/.buildozer/android/platform/python-for-android"
 
       - name: Build APK
         run: |

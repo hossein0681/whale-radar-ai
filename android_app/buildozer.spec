@@ -1,18 +1,19 @@
 
 [app]
-title = WHALE RADAR AI
+title = WHALE RADAR AI PRO
 package.name = whaleradarai
 package.domain = org.mis
 
 source.dir = .
 source.include_exts = py,png,jpg,kv
 
-version = 1.0
+version = 2.0
 requirements = python3,kivy,requests
 
 orientation = portrait
 fullscreen = 0
 
+android.permissions = INTERNET
 android.sdk_path = /usr/local/lib/android/sdk
 android.ndk_path = /usr/local/lib/android/sdk/ndk/27.3.13750724
 

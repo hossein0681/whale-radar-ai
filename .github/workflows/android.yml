@@ -56,6 +56,11 @@ jobs:
           test -f android_app/app.py
           test -f android_app/buildozer.spec
 
+      - name: Prepare main.py
+        run: |
+          cp android_app/app.py android_app/main.py
+          test -f android_app/main.py
+
       - name: Remove old p4a
         run: |
           rm -rf android_app/.buildozer/android/platform/python-for-android

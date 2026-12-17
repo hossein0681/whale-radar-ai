@@ -24,16 +24,23 @@ jobs:
             autoconf libtool pkg-config zlib1g-dev \
             libncurses5-dev libffi-dev libssl-dev
 
-      - name: Install Android SDK packages
+      - name: Prepare Android SDK
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
           echo "SDKMANAGER=$SDKMANAGER"
           test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;27.3.13750724"
+
+          mkdir -p "$ANDROID_HOME/tools/bin"
+          ln -sf "$SDKMANAGER" "$ANDROID_HOME/tools/bin/sdkmanager"
+
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
 
       - name: Install Buildozer
         run: |
@@ -46,7 +53,6 @@ jobs:
         run: |
           test -f android_app/app.py
           test -f android_app/buildozer.spec
-          ls -la android_app
 
       - name: Build APK
         run: |

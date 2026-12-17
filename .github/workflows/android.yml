@@ -29,7 +29,9 @@ jobs:
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
           echo "SDKMANAGER=$SDKMANAGER"
           test -n "$SDKMANAGER"
+
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
+
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
             "platform-tools" \
             "platforms;android-35" \
@@ -53,6 +55,11 @@ jobs:
         run: |
           test -f android_app/app.py
           test -f android_app/buildozer.spec
+
+      - name: Remove old p4a
+        run: |
+          rm -rf android_app/.buildozer/android/platform/python-for-android
+          rm -rf "$HOME/.buildozer/android/platform/python-for-android"
 
       - name: Build APK
         run: |

@@ -1,8 +1,11 @@
 
+import os
 import threading
 from datetime import datetime
 
 import requests
+import arabic_reshaper
+from bidi.algorithm import get_display
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -13,6 +16,8 @@ from kivy.uix.label import Label
 from kivy.uix.button import Button
 from kivy.uix.scrollview import ScrollView
 from kivy.core.window import Window
+from kivy.core.text import LabelBase
+
 
 API_BASE = "https://whale-radar-ai.onrender.com"
 
@@ -23,6 +28,35 @@ GREEN = (.15, .78, .48, 1)
 RED = (.95, .28, .30, 1)
 WHITE = (.95, .97, 1, 1)
 MUTED = (.68, .73, .80, 1)
+
+FONT_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "Vazirmatn-Regular.ttf"
+)
+
+FONT_NAME = "Roboto"
+
+if os.path.exists(FONT_PATH):
+    LabelBase.register(
+        name="Vazirmatn",
+        fn_regular=FONT_PATH
+    )
+    FONT_NAME = "Vazirmatn"
+
+
+def fa(text):
+    """Persian text shaping and right-to-left display."""
+    text = str(text)
+    try:
+        reshaped = arabic_reshaper.reshape(text)
+        return get_display(reshaped)
+    except Exception:
+        return text
+
+
+def fa_lines(text):
+    """Shape each line separately to preserve line breaks."""
+    return "\n".join(fa(line) for line in str(text).split("\n"))
 
 
 class RadarApp(App):
@@ -40,6 +74,7 @@ class RadarApp(App):
         title = Label(
             text="[b]WHALE RADAR AI PRO[/b]",
             markup=True,
+            font_name=FONT_NAME,
             color=YELLOW,
             font_size=sp(22),
             size_hint_y=None,
@@ -48,12 +83,15 @@ class RadarApp(App):
         root.add_widget(title)
 
         sub = Label(
-            text="تحلیل بازار و تمرین معاملات مجازی | Binance Spot",
+            text=fa("تحلیل بازار و تمرین معاملات مجازی | Binance Spot"),
+            font_name=FONT_NAME,
             color=MUTED,
             font_size=sp(12),
             size_hint_y=None,
-            height=dp(28)
+            height=dp(28),
+            halign="right"
         )
+        sub.bind(size=lambda o, v: setattr(o, "text_size", v))
         root.add_widget(sub)
 
         row = BoxLayout(
@@ -63,7 +101,8 @@ class RadarApp(App):
         )
 
         self.scan_btn = Button(
-            text="تحلیل بازار",
+            text=fa("تحلیل بازار"),
+            font_name=FONT_NAME,
             background_normal="",
             background_color=YELLOW,
             color=(.05, .05, .05, 1)
@@ -71,7 +110,8 @@ class RadarApp(App):
         self.scan_btn.bind(on_press=self.scan)
 
         self.refresh_btn = Button(
-            text="به‌روزرسانی کیف پول",
+            text=fa("به‌روزرسانی کیف پول"),
+            font_name=FONT_NAME,
             background_normal="",
             background_color=PANEL,
             color=WHITE
@@ -83,20 +123,32 @@ class RadarApp(App):
         root.add_widget(row)
 
         self.balance = Label(
-            text="در حال اتصال به سرور...",
+            text=fa("در حال اتصال به سرور..."),
+            font_name=FONT_NAME,
             color=GREEN,
-            font_size=sp(15),
+            font_size=sp(13),
             size_hint_y=None,
-            height=dp(34)
+            height=dp(45),
+            halign="right",
+            valign="middle"
+        )
+        self.balance.bind(
+            size=lambda o, v: setattr(o, "text_size", v)
         )
         root.add_widget(self.balance)
 
         self.status = Label(
-            text="آماده به کار",
+            text=fa("آماده به کار"),
+            font_name=FONT_NAME,
             color=MUTED,
             font_size=sp(11),
             size_hint_y=None,
-            height=dp(32)
+            height=dp(36),
+            halign="right",
+            valign="middle"
+        )
+        self.status.bind(
+            size=lambda o, v: setattr(o, "text_size", v)
         )
         root.add_widget(self.status)
 
@@ -108,6 +160,7 @@ class RadarApp(App):
             size_hint_y=None,
             padding=[0, 0, 0, dp(20)]
         )
+
         self.items.bind(
             minimum_height=self.items.setter("height")
         )
@@ -150,29 +203,36 @@ class RadarApp(App):
         box.bind(minimum_height=box.setter("height"))
 
         h = Label(
-            text=f"[b]{heading}[/b]",
+            text=f"[b]{fa(heading)}[/b]",
             markup=True,
+            font_name=FONT_NAME,
             color=accent,
             font_size=sp(15),
             size_hint_y=None,
-            height=dp(28),
-            halign="left"
+            height=dp(30),
+            halign="right",
+            valign="middle"
         )
-        h.bind(size=lambda o, v: setattr(o, "text_size", v))
+
+        h.bind(
+            size=lambda o, v: setattr(o, "text_size", v)
+        )
 
         b = Label(
-            text=body,
+            text=fa_lines(body),
+            font_name=FONT_NAME,
             color=WHITE,
             font_size=sp(12),
             size_hint_y=None,
-            halign="left",
+            halign="right",
             valign="top"
         )
 
         b.bind(
             texture_size=lambda o, v:
-            setattr(o, "height", v[1] + dp(8))
+            setattr(o, "height", v[1] + dp(12))
         )
+
         b.bind(
             width=lambda o, v:
             setattr(o, "text_size", (v, None))
@@ -183,13 +243,15 @@ class RadarApp(App):
 
         if button_text:
             btn = Button(
-                text=button_text,
+                text=fa(button_text),
+                font_name=FONT_NAME,
                 size_hint_y=None,
-                height=dp(40),
+                height=dp(42),
                 background_normal="",
                 background_color=YELLOW,
                 color=(.05, .05, .05, 1)
             )
+
             btn.bind(on_press=callback)
             box.add_widget(btn)
 
@@ -211,7 +273,8 @@ class RadarApp(App):
         self.items.add_widget(box)
 
     def load_wallet(self, *_):
-        self.status.text = "در حال دریافت کیف پول..."
+        self.status.text = fa("در حال دریافت کیف پول...")
+
         threading.Thread(
             target=self._wallet_worker,
             daemon=True
@@ -220,29 +283,32 @@ class RadarApp(App):
     def _wallet_worker(self):
         try:
             data = self.request("/api/wallet/demo")
+
             Clock.schedule_once(
                 lambda dt: self._show_wallet(data), 0
             )
+
         except Exception as e:
             msg = str(e)[:150]
+
             Clock.schedule_once(
                 lambda dt: self._connection_error(msg), 0
             )
 
     def _connection_error(self, msg):
-        self.balance.text = "اتصال به سرور ناموفق بود"
-        self.status.text = msg
+        self.balance.text = fa("اتصال به سرور ناموفق بود")
+        self.status.text = fa("خطا: ") + msg
 
     def _show_wallet(self, data):
         balance = float(data.get("balance", 0))
         initial = float(data.get("initial_balance", 0))
 
-        self.balance.text = (
+        self.balance.text = fa(
             f"موجودی مجازی: {balance:,.2f} USDT"
             f" | سود/زیان تحقق‌یافته: {balance-initial:+,.2f}"
         )
 
-        self.status.text = "کیف پول به‌روزرسانی شد"
+        self.status.text = fa("کیف پول به‌روزرسانی شد")
 
     def scan(self, *_):
         if self.busy:
@@ -250,7 +316,7 @@ class RadarApp(App):
 
         self.busy = True
         self.scan_btn.disabled = True
-        self.status.text = "در حال تحلیل بازار..."
+        self.status.text = fa("در حال تحلیل بازار...")
 
         threading.Thread(
             target=self._scan_worker,
@@ -260,11 +326,14 @@ class RadarApp(App):
     def _scan_worker(self):
         try:
             data = self.request("/api/analysis")
+
             Clock.schedule_once(
                 lambda dt: self._show_analysis(data), 0
             )
+
         except Exception as e:
             msg = str(e)[:150]
+
             Clock.schedule_once(
                 lambda dt: self._scan_error(msg), 0
             )
@@ -272,7 +341,7 @@ class RadarApp(App):
     def _scan_error(self, msg):
         self.busy = False
         self.scan_btn.disabled = False
-        self.status.text = "خطا در تحلیل: " + msg
+        self.status.text = fa("خطا در تحلیل: ") + msg
 
     def _show_analysis(self, data):
         self.items.clear_widgets()
@@ -313,7 +382,7 @@ class RadarApp(App):
 
         errors = data.get("errors", [])
 
-        self.status.text = (
+        self.status.text = fa(
             f"تحلیل: {len(signals)} ارز | "
             f"خطاها: {len(errors)} | "
             f"{datetime.now().strftime('%H:%M:%S')}"
@@ -331,7 +400,7 @@ class RadarApp(App):
         self.scan_btn.disabled = False
 
     def paper_buy(self, symbol, amount):
-        self.status.text = "در حال ثبت خرید مجازی..."
+        self.status.text = fa("در حال ثبت خرید مجازی...")
 
         threading.Thread(
             target=self._buy_worker,
@@ -357,20 +426,22 @@ class RadarApp(App):
 
         except Exception as e:
             msg = str(e)[:150]
+
             Clock.schedule_once(
                 lambda dt: setattr(
                     self.status,
                     "text",
-                    "خطای معامله مجازی: " + msg
+                    fa("خطای معامله مجازی: ") + msg
                 ),
                 0
             )
 
     def _trade_done(self, result):
-        self.status.text = (
+        self.status.text = fa(
             f"خرید مجازی ثبت شد: {result.get('symbol')} "
             f"| مقدار: {result.get('quantity', 0)}"
         )
+
         self.load_wallet()
 
 

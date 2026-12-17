@@ -17,21 +17,40 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install dependencies
+      - name: Install system packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y git zip unzip openjdk-17-jdk
+          sudo apt-get install -y git zip unzip openjdk-17-jdk \
+            autoconf libtool pkg-config zlib1g-dev \
+            libncurses5-dev libffi-dev libssl-dev
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          echo "SDKMANAGER=$SDKMANAGER"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.3.13750724"
+
+      - name: Install Buildozer
+        run: |
+          python -m venv buildenv
+          source buildenv/bin/activate
           pip install --upgrade pip
           pip install buildozer cython==0.29.36
 
-      - name: Check files
+      - name: Check project files
         run: |
-          ls -la android_app
           test -f android_app/app.py
           test -f android_app/buildozer.spec
+          ls -la android_app
 
       - name: Build APK
         run: |
+          source buildenv/bin/activate
           cd android_app
           buildozer android debug
 

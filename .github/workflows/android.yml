@@ -12,9 +12,32 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Find project files
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
         run: |
-          echo "CURRENT DIRECTORY"
-          pwd
-          echo "ALL FILES"
-          find . -type f
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk
+          pip install --upgrade pip
+          pip install buildozer cython==0.29.36
+
+      - name: Check files
+        run: |
+          ls -la android_app
+          test -f android_app/app.py
+          test -f android_app/buildozer.spec
+
+      - name: Build APK
+        run: |
+          cd android_app
+          buildozer android debug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: WHALE-RADAR-AI-APK
+          path: android_app/bin/*.apk
+          if-no-files-found: error

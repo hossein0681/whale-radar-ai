@@ -1,3 +1,4 @@
+
 name: Test
 'on': {workflow_dispatch: {}}
-jobs: {test: {runs-on: ubuntu-latest, steps: [{run: 'echo OK'}]}}
+jobs: {test: {runs-on: ubuntu-latest, steps: [{name: Test, run: 'echo OK'}]}}

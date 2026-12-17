@@ -1,100 +1,70 @@
 
-import threading
-import requests
+name: WHALE RADAR AI APK
 
-from kivy.app import App
-from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.label import Label
-from kivy.uix.button import Button
-from kivy.clock import Clock
+'on':
+  workflow_dispatch:
 
+jobs:
+  build:
+    runs-on: ubuntu-22.04
 
-class WhaleRadar(App):
-    def build(self):
-        self.layout = BoxLayout(
-            orientation="vertical",
-            padding=15,
-            spacing=12
-        )
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-        self.layout.add_widget(Label(
-            text="WHALE RADAR AI",
-            font_size=25,
-            bold=True,
-            size_hint_y=0.2
-        ))
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
 
-        self.result = Label(
-            text="برای شروع اسکن دکمه را بزنید",
-            font_size=16
-        )
-        self.layout.add_widget(self.result)
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk \
+            autoconf libtool pkg-config zlib1g-dev \
+            libncurses5-dev libffi-dev libssl-dev
 
-        btn = Button(
-            text="شروع اسکن نهنگ‌ها",
-            size_hint_y=0.2
-        )
-        btn.bind(on_press=self.start_scan)
-        self.layout.add_widget(btn)
+      - name: Prepare Android SDK
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          echo "SDKMANAGER=$SDKMANAGER"
+          test -n "$SDKMANAGER"
 
-        return self.layout
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
 
-    def start_scan(self, instance):
-        self.result.text = "در حال دریافت اطلاعات..."
-        threading.Thread(
-            target=self.scan,
-            daemon=True
-        ).start()
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.3.13750724"
 
-    def scan(self):
-        coins = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
-        lines = []
+          mkdir -p "$ANDROID_HOME/tools/bin"
+          ln -sf "$SDKMANAGER" "$ANDROID_HOME/tools/bin/sdkmanager"
 
-        for coin in coins:
-            try:
-                url = (
-                    "https://fapi.binance.com/fapi/v1/aggTrades"
-                    f"?symbol={coin}&limit=100"
-                )
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
 
-                data = requests.get(
-                    url, timeout=20
-                ).json()
+      - name: Install Buildozer
+        run: |
+          python -m venv buildenv
+          source buildenv/bin/activate
+          pip install --upgrade pip
+          pip install buildozer cython==0.29.36
 
-                buys = 0
-                sells = 0
-                count = 0
+      - name: Check project files
+        run: |
+          test -f android_app/app.py
+          test -f android_app/buildozer.spec
 
-                for trade in data:
-                    value = float(trade["p"]) * float(trade["q"])
+      - name: Build APK
+        run: |
+          source buildenv/bin/activate
+          cd android_app
+          buildozer android debug
 
-                    if value >= 100000:
-                        count += 1
-                        if trade["m"]:
-                            sells += value
-                        else:
-                            buys += value
-
-                pressure = "BUY" if buys > sells else "SELL"
-
-                lines.append(
-                    f"{coin}\n"
-                    f"Large trades: {count}\n"
-                    f"BUY: ${buys:,.0f}\n"
-                    f"SELL: ${sells:,.0f}\n"
-                    f"PRESSURE: {pressure}\n"
-                )
-
-            except Exception as e:
-                lines.append(f"{coin}: Error: {e}")
-
-        Clock.schedule_once(
-            lambda dt: self.show_result("\n".join(lines))
-        )
-
-    def show_result(self, text):
-        self.result.text = text
-
-
-if __name__ == "__main__":
-    WhaleRadar().run()
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: WHALE-RADAR-AI-APK
+          path: android_app/bin/*.apk
+          if-no-files-found: error

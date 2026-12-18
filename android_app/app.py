@@ -85,7 +85,7 @@ class CandleChart(Widget):
 class RadarApp(App):
     def build(self):
         Window.clearcolor=BG
-        self.busy=False;self.coins=[];self.filtered=[];self.page_size=30;self.visible_count=0;self.signal_map={};self.selected_coin=None
+        self.busy=False;self.exchange_access_token='';self.exchange_id='binance';self.coins=[];self.filtered=[];self.page_size=30;self.visible_count=0;self.signal_map={};self.selected_coin=None
         self.buy_fee=.001;self.sell_fee=.001;self.wallet_data={};self.category='ALL';self.sort_key='market_cap';self.timeframe_days=1
         self.coin_price_labels={};self.position_pnl_labels={};self.live_refresh_busy=False
         self.root=BoxLayout(orientation='vertical',padding=[dp(10),dp(8),dp(10),dp(34)],spacing=dp(6))
@@ -103,7 +103,7 @@ class RadarApp(App):
         self.items=GridLayout(cols=1,spacing=dp(8),size_hint_y=None,padding=[0,dp(3),0,dp(12)]);self.items.bind(minimum_height=self.items.setter('height'));self.scroll.add_widget(self.items);self.root.add_widget(self.scroll)
         # Fixed, thumb-friendly bottom navigation; each destination opens its own view.
         nav=BoxLayout(size_hint_y=None,height=dp(54),spacing=dp(4),padding=[dp(2),dp(3)])
-        nav_items=[('کیف پول',self.load_wallet),('فرصت‌ها',self.load_coins),('تحلیل',self.open_selected_analysis),('تاریخچه',self.load_history),('تنظیمات',self.load_fee_settings)]
+        nav_items=[('کیف پول',self.load_wallet),('فرصت‌ها',self.load_coins),('تحلیل',self.open_selected_analysis),('تاریخچه',self.load_history),('صرافی‌ها',self.load_exchange_settings)]
         self.nav_buttons=[]
         for label,fn in nav_items:
             btn=Button(text=fa(label),font_name=FONT_NAME,font_size=sp(10),halign='center',valign='middle',
@@ -145,7 +145,7 @@ class RadarApp(App):
         l.bind(width=lambda o,v:setattr(o,'text_size',(v,None)),texture_size=lambda o,v:setattr(o,'height',max(dp(28),v[1]+dp(7))))
         self.items.add_widget(l);return l
     def request(self,path,method='GET',payload=None):
-        r=requests.request(method,API_BASE.rstrip('/')+path,json=payload,timeout=60)
+        headers={'X-Exchange-Access-Token':self.exchange_access_token} if self.exchange_access_token else {};r=requests.request(method,API_BASE.rstrip('/')+path,json=payload,headers=headers,timeout=60)
         try:data=r.json()
         except Exception:data={}
         if not r.ok:raise ValueError(data.get('error') or data.get('details') or f'خطای سرور {r.status_code}')
@@ -463,6 +463,56 @@ class RadarApp(App):
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('فروش انجام نشد: '+str(e)[:130],RED),0)
     def sell_done(self,r):
         self.set_status(f"فروش ثبت شد | فروخته‌شده: {r.get('quantity_sold')} | باقی‌مانده: {r.get('remaining_quantity')} | کارمزد: {money(r.get('fee'))} | سود/زیان: {signed_money(r.get('pnl'))}",GREEN);self.load_wallet()
+
+
+    # Secure multi-exchange connection and auto-trading controls.
+    def load_exchange_settings(self,*_):
+        self.items.clear_widgets();self.scroll.scroll_y=1
+        self.add_label('اتصال امن چندصرافی',YELLOW,17)
+        self.card_text(self.items,'کلیدهای صرافی فقط به سرور ارسال و آنجا رمزنگاری می‌شوند؛ هرگز کلید برداشت وجه را فعال نکن.',MUTED,10)
+        self.card_text(self.items,'رمز دسترسی سرور',YELLOW,10)
+        self.exchange_token_input=field('توکن اتصال امن سرور را وارد کن');self.exchange_token_input.password=True;self.items.add_widget(self.exchange_token_input)
+        self.card_text(self.items,'انتخاب صرافی',YELLOW,10)
+        self.exchange_spinner=Spinner(text=getattr(self,'exchange_id','binance'),values=('binance','bybit','okx','kucoin','kraken','gateio','mexc','bitget','coinex','cryptocom'),size_hint_y=None,height=dp(42),background_color=PANEL,color=WHITE)
+        self.items.add_widget(self.exchange_spinner)
+        for title,attr,hint,secret in [('API Key','exchange_key_input','کلید API',True),('API Secret','exchange_secret_input','کلید محرمانه API',True),('Passphrase (در صورت نیاز)','exchange_phrase_input','فقط برای صرافی‌هایی که نیاز دارند',True)]:
+            self.card_text(self.items,title,YELLOW,10)
+            w=field(hint);w.password=secret;setattr(self,attr,w);self.items.add_widget(w)
+        self.add_button('اتصال و بررسی دسترسی صرافی',YELLOW,(.04,.04,.04,1),42).bind(on_press=self.connect_exchange)
+        self.add_label('تنظیمات معامله‌گر خودکار',YELLOW,15)
+        self.card_text(self.items,'حالت پیش‌فرض آزمایشی است. ارسال سفارش واقعی تا فعال‌سازی امن سمت سرور قفل می‌ماند.',MUTED,10)
+        self.card_text(self.items,'مبلغ هر معامله (USDT)',YELLOW,10);self.auto_size_input=field('مثلاً 10','10');self.items.add_widget(self.auto_size_input)
+        self.card_text(self.items,'حد ضرر درصدی',YELLOW,10);self.auto_stop_input=field('مثلاً 2','2');self.items.add_widget(self.auto_stop_input)
+        self.card_text(self.items,'حد سود درصدی',YELLOW,10);self.auto_take_input=field('مثلاً 4','4');self.items.add_widget(self.auto_take_input)
+        self.add_button('ذخیره تنظیمات ربات (فعلاً آزمایشی)',GREEN,(.02,.04,.03,1),42).bind(on_press=self.save_auto_settings)
+        self.add_button('تنظیمات کارمزد',PANEL,WHITE,38).bind(on_press=self.load_fee_settings)
+        self.add_button('بازگشت به بازار',PANEL,WHITE,38).bind(on_press=self.load_coins)
+
+    def connect_exchange(self,*_):
+        token=self.exchange_token_input.text.strip();key=self.exchange_key_input.text.strip();secret=self.exchange_secret_input.text.strip();phrase=self.exchange_phrase_input.text.strip()
+        if not token or not key or not secret:
+            self.set_status('توکن سرور، API Key و Secret را وارد کن.',RED);return
+        self.exchange_access_token=token;self.exchange_id=self.exchange_spinner.text
+        payload={'user_id':'demo','exchange':self.exchange_id,'api_key':key,'secret':secret,'passphrase':phrase}
+        self.set_status('در حال اعتبارسنجی اتصال امن صرافی...')
+        self.worker(self._connect_exchange_worker,payload)
+    def _connect_exchange_worker(self,payload):
+        try:
+            d=self.request('/api/exchanges/connect','POST',payload)
+            Clock.schedule_once(lambda dt:self.set_status('اتصال '+d.get('exchange','')+' با موفقیت بررسی شد.',GREEN),0)
+        except Exception as e:Clock.schedule_once(lambda dt:self.set_status('اتصال ناموفق: '+str(e)[:130],RED),0)
+
+    def save_auto_settings(self,*_):
+        try:
+            size=float(self.auto_size_input.text.strip());stop=float(self.auto_stop_input.text.strip());take=float(self.auto_take_input.text.strip())
+            if not (1<=size<=10000 and .2<=stop<=20 and .2<=take<=50):raise ValueError('مقادیر خارج از محدوده مجاز هستند.')
+        except Exception as e:self.set_status(str(e),RED);return
+        self.worker(self._save_auto_worker,{'user_id':'demo','enabled':False,'mode':'paper','order_size':size,'stop_loss_pct':stop,'take_profit_pct':take,'max_open_positions':3,'max_daily_loss':20})
+    def _save_auto_worker(self,payload):
+        try:
+            d=self.request('/api/auto/settings','POST',payload)
+            Clock.schedule_once(lambda dt:self.set_status('تنظیمات ربات آزمایشی ذخیره شد؛ اجرای خودکار هنوز فعال نشده است.',GREEN),0)
+        except Exception as e:Clock.schedule_once(lambda dt:self.set_status('ذخیره تنظیمات ناموفق: '+str(e)[:130],RED),0)
 
     # Independent fee settings menu, not embedded in wallet
     def load_fee_settings(self,*_):

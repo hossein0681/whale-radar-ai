@@ -17,14 +17,14 @@ from kivy.uix.widget import Widget
 from kivy.graphics import Color, Line, RoundedRectangle
 
 API_BASE='https://whale-radar-ai.onrender.com'
-BG=(.035,.045,.065,1); PANEL=(.08,.10,.14,1); YELLOW=(1,.78,.12,1); GREEN=(.15,.78,.48,1); RED=(.95,.28,.30,1); WHITE=(.95,.97,1,1); MUTED=(.68,.73,.80,1)
-FONT_PATH=os.path.join(os.path.dirname(os.path.abspath(__file__)),'Vazirmatn-Regular.ttf'); FONT_NAME='Roboto'
+BG=(.018,.024,.038,1); PANEL=(.055,.075,.105,1); YELLOW=(1,.76,.08,1); GREEN=(.15,.78,.48,1); RED=(.95,.28,.30,1); WHITE=(.95,.97,1,1); MUTED=(.68,.73,.80,1)
+FONT_PATH=os.path.join(os.path.dirname(os.path.abspath(__file__)),'Vazirmatn-Regular.ttf'); FONT_NAME='NotoSansArabic'
 if os.path.exists(FONT_PATH):
-    LabelBase.register(name='Vazirmatn',fn_regular=FONT_PATH); FONT_NAME='Vazirmatn'
+    LabelBase.register(name='NotoSansArabic',fn_regular=FONT_PATH); FONT_NAME='NotoSansArabic'
 
 def fa(v):
     s=str(v)
-    try: return get_display(arabic_reshaper.reshape(s))
+    try: return get_display(arabic_reshaper.reshape(s), base_dir='R')
     except Exception: return s
 
 def money(v):
@@ -64,10 +64,10 @@ class RadarApp(App):
         Window.clearcolor=BG
         self.busy=False;self.coins=[];self.filtered=[];self.page_size=30;self.visible_count=0;self.signal_map={};self.selected_coin=None
         self.buy_fee=.001;self.sell_fee=.001;self.wallet_data={};self.category='ALL';self.sort_key='market_cap'
-        self.root=BoxLayout(orientation='vertical',padding=[dp(10),dp(7),dp(10),dp(8)],spacing=dp(5))
-        head=BoxLayout(size_hint_y=None,height=dp(48),spacing=dp(8))
+        self.root=BoxLayout(orientation='vertical',padding=[dp(9),dp(8),dp(9),dp(7)],spacing=dp(7))
+        head=BoxLayout(size_hint_y=None,height=dp(58),spacing=dp(8),padding=[dp(5),dp(3)])
         brand=BoxLayout(orientation='vertical',spacing=0)
-        brand.add_widget(Label(text='[b]WHALE RADAR [color=ffc51b]AI PRO[/color][/b]',markup=True,font_name=FONT_NAME,font_size=sp(17),color=WHITE,halign='center'))
+        brand.add_widget(Label(text='[b]WHALE RADAR [color=ffc51b]AI PRO[/color][/b]',markup=True,font_name=FONT_NAME,font_size=sp(18),color=WHITE,halign='center'))
         brand.add_widget(Label(text=fa('تحلیل هوشمند بازار ارزهای دیجیتال'),font_name=FONT_NAME,font_size=sp(9),color=MUTED))
         head.add_widget(brand);self.root.add_widget(head)
         self.market_line=Label(text=fa('رصد بازار | تحلیل تکنیکال | معاملات آزمایشی'),font_name=FONT_NAME,color=YELLOW,font_size=sp(10),size_hint_y=None,height=dp(25),halign='center')
@@ -77,7 +77,7 @@ class RadarApp(App):
         self.status=Label(text=fa(''),font_name=FONT_NAME,color=MUTED,font_size=sp(9),size_hint_y=None,height=dp(23),halign='right');self.root.add_widget(self.status)
         self.scroll=ScrollView(do_scroll_x=False,bar_width=dp(3),scroll_type=['bars','content'])
         self.items=GridLayout(cols=1,spacing=dp(8),size_hint_y=None,padding=[0,dp(3),0,dp(12)]);self.items.bind(minimum_height=self.items.setter('height'));self.scroll.add_widget(self.items);self.root.add_widget(self.scroll)
-        nav=BoxLayout(size_hint_y=None,height=dp(54),spacing=dp(4))
+        nav=BoxLayout(size_hint_y=None,height=dp(58),spacing=dp(5),padding=[dp(2),dp(3)])
         for title,fn in [('کیف پول',self.load_wallet),('فرصت‌ها',self.load_coins),('تحلیل',self.open_selected_analysis),('تاریخچه',self.load_history),('تنظیمات',self.load_fee_settings)]:
             btn=self.button(title,PANEL,YELLOW if title=='فرصت‌ها' else WHITE);btn.bind(on_press=fn);nav.add_widget(btn)
         self.root.add_widget(nav)
@@ -182,7 +182,10 @@ class RadarApp(App):
         if self.visible_count<len(self.filtered):
             b=self.button('نمایش ارزهای بیشتر',YELLOW,(.04,.04,.04,1));b.size_hint_y=None;b.height=40;b.bind(on_press=lambda *_:self.render_page());self.more_button=b;self.items.add_widget(b)
     def add_coin_card(self,c):
-        row=BoxLayout(size_hint_y=None,height=75,padding=dp(4),spacing=dp(5))
+        row=BoxLayout(size_hint_y=None,height=dp(82),padding=dp(8),spacing=dp(8))
+        with row.canvas.before:
+            Color(*PANEL); row._bg=RoundedRectangle(pos=row.pos,size=row.size,radius=[dp(13)])
+        row.bind(pos=lambda w,v:setattr(w._bg,'pos',v),size=lambda w,v:setattr(w._bg,'size',v))
         if c.get('image'):row.add_widget(AsyncImage(source=c['image'],size_hint=(None,None),size=(dp(38),dp(38))))
         labels=BoxLayout(orientation='vertical')
         labels.add_widget(Label(text=fa(f"{c.get('name','')} ({c.get('symbol','')})"),font_name=FONT_NAME,color=WHITE,font_size=sp(10),halign='right'))
@@ -260,7 +263,7 @@ class RadarApp(App):
             self.card_text(reason,'بررسی اندیکاتورها',YELLOW,10,True,height=25)
             for f in factors:
                 positive=bool(f.get('positive'))
-                self.card_text(reason,('✓  ' if positive else '•  ')+f.get('text',''),GREEN if positive else RED,10,height=None)
+                self.card_text(reason,('تأیید | ' if positive else 'هشدار | ')+f.get('text',''),GREEN if positive else RED,10,height=None)
         else:
             self.card_text(reason,'جزئیات تأیید اندیکاتورها در داده دریافتی موجود نیست.',MUTED,9,height=25)
 
@@ -301,26 +304,27 @@ class RadarApp(App):
     def show_wallet_page(self,d):
         self.wallet_data=d;self.buy_fee=float(d.get('buy_fee_rate',self.buy_fee));self.sell_fee=float(d.get('sell_fee_rate',self.sell_fee))
         self.balance.text=fa(f"موجودی: {float(d.get('balance',0)):,.2f} USDT")
-        self.items.clear_widgets();self.add_label('کیف پول آزمایشی',YELLOW,16)
+        self.items.clear_widgets();self.add_label('کیف پول آزمایشی',YELLOW,17)
         self.add_label(f"موجودی قابل استفاده: {money(d.get('balance'))} USDT",GREEN,13)
         positions=d.get('open_positions',[])
         if not positions:self.add_label('هنوز دارایی بازی ثبت نشده است.',MUTED,11)
         coinmap={x.get('symbol','').upper():x for x in self.coins}
         for pos in positions:
+            position_card=self.card(padding=10)
             sym=str(pos.get('symbol','')).replace('USDT','');coin=coinmap.get(sym,{})
             row=BoxLayout(size_hint_y=None,height=55,spacing=dp(6))
             if coin.get('image'):row.add_widget(AsyncImage(source=coin['image'],size_hint=(None,None),size=(dp(38),dp(38))))
             row.add_widget(Label(text=fa(f"{coin.get('name',sym)} ({sym})"),font_name=FONT_NAME,color=WHITE,font_size=sp(11),halign='right'))
-            self.items.add_widget(row)
+            position_card.add_widget(row)
             qty=float(pos.get('remaining_qty') or pos.get('qty') or 0);pnl=pos.get('unrealized_pnl');pc=GREEN if (pnl or 0)>=0 else RED
-            self.add_label(f"موجودی: {qty:.10g} | خرید: {money(pos.get('entry'))}\nقیمت فعلی: {money(pos.get('current_price'))} | ارزش: {money(pos.get('market_value'))}\nسود/زیان باز: {money(pnl)}",pc,10)
-            inp=field('مقدار ارز برای فروش',str(qty));self.items.add_widget(inp)
-            self.add_label('انتخاب سریع درصد فروش',MUTED,9)
+            self.card_text(position_card,f"موجودی: {qty:.10g} | خرید: {money(pos.get('entry'))}\nقیمت فعلی: {money(pos.get('current_price'))} | ارزش: {money(pos.get('market_value'))}\nسود/زیان باز: {money(pnl)}",pc,10)
+            inp=field('مقدار ارز برای فروش',str(qty));position_card.add_widget(inp)
+            self.card_text(position_card,'انتخاب سریع درصد فروش',MUTED,9)
             pctrow=BoxLayout(size_hint_y=None,height=34,spacing=dp(4))
             for pct in (25,50,75,100):
                 b=self.button(f'{pct}%',PANEL,YELLOW);b.bind(on_press=lambda *_ , w=inp,q=qty,k=pct:setattr(w,'text',str(q*k/100)));pctrow.add_widget(b)
-            self.items.add_widget(pctrow)
-            b=self.button('فروش مقدار واردشده',RED,WHITE);b.size_hint_y=None;b.height=40;b.bind(on_press=lambda *_ , pid=pos['id'],w=inp,q=qty:self.sell_position(pid,w,q));self.items.add_widget(b)
+            position_card.add_widget(pctrow)
+            b=self.button('فروش مقدار واردشده',RED,WHITE);b.size_hint_y=None;b.height=40;b.bind(on_press=lambda *_ , pid=pos['id'],w=inp,q=qty:self.sell_position(pid,w,q));position_card.add_widget(b)
         self.add_button('تاریخچه معاملات',PANEL,YELLOW,38).bind(on_press=self.load_history)
         self.add_button('تنظیمات کارمزد (منوی مستقل)',PANEL,YELLOW,38).bind(on_press=self.load_fee_settings)
         self.add_button('بازگشت به فهرست ارزها',PANEL,WHITE,38).bind(on_press=lambda *_:self.load_coins())
@@ -345,10 +349,11 @@ class RadarApp(App):
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('خطای تنظیمات کارمزد: '+str(e)[:100],RED),0)
     def show_fee_settings(self,d):
         self.buy_fee=float(d.get('buy_fee_rate',self.buy_fee));self.sell_fee=float(d.get('sell_fee_rate',self.sell_fee))
-        self.items.clear_widgets();self.add_label('تنظیمات مستقل کارمزد معاملات',YELLOW,16)
-        self.add_label('این بخش جدا از کیف پول است. مقدار بین صفر تا ۵ درصد قابل تنظیم است.',MUTED,10)
-        self.add_label('کارمزد خرید (%)',YELLOW,11);self.buy_fee_input=field('مثلاً 0.1',f'{self.buy_fee*100:g}');self.items.add_widget(self.buy_fee_input)
-        self.add_label('کارمزد فروش (%)',YELLOW,11);self.sell_fee_input=field('مثلاً 0.1',f'{self.sell_fee*100:g}');self.items.add_widget(self.sell_fee_input)
+        self.items.clear_widgets();self.add_label('تنظیمات مستقل کارمزد معاملات',YELLOW,17)
+        settings=self.card(padding=12)
+        self.card_text(settings,'این بخش جدا از کیف پول است. مقدار هر کارمزد بین صفر تا ۵ درصد قابل تنظیم است.',MUTED,10)
+        self.card_text(settings,'کارمزد خرید (%)',YELLOW,11);self.buy_fee_input=field('مثلاً 0.1',f'{self.buy_fee*100:g}');settings.add_widget(self.buy_fee_input)
+        self.card_text(settings,'کارمزد فروش (%)',YELLOW,11);self.sell_fee_input=field('مثلاً 0.1',f'{self.sell_fee*100:g}');settings.add_widget(self.sell_fee_input)
         self.add_button('ذخیره تنظیمات کارمزد',YELLOW,(.04,.04,.04,1),43).bind(on_press=self.save_fee_settings)
         self.add_button('بازگشت به کیف پول',PANEL,WHITE,38).bind(on_press=self.load_wallet)
         self.add_button('بازگشت به فهرست ارزها',PANEL,WHITE,38).bind(on_press=self.load_coins)
@@ -385,7 +390,9 @@ class RadarApp(App):
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('خطای تاریخچه: '+str(e)[:100],RED),0)
     def show_history(self,d):
         self.items.clear_widgets();self.add_label('تاریخچه ۱۰۰ معامله اخیر',YELLOW,15)
-        for t in d.get('trades',[]):self.add_label(f"{t.get('side')} | {t.get('symbol')} | مقدار: {float(t.get('qty',0)):.8g}\nقیمت: {money(t.get('price'))} | کارمزد: {money(t.get('fee'))} | سود/زیان: {money(t.get('pnl'))}",WHITE,10)
+        for t in d.get('trades',[]):
+            tc=self.card(padding=9)
+            self.card_text(tc,f"{t.get('side')} | {t.get('symbol')} | مقدار: {float(t.get('qty',0)):.8g}\nقیمت: {money(t.get('price'))} | کارمزد: {money(t.get('fee'))} | سود/زیان: {money(t.get('pnl'))}",WHITE,10)
         self.add_button('بازگشت به کیف پول',PANEL,WHITE,40).bind(on_press=self.load_wallet)
 
 if __name__=='__main__':RadarApp().run()

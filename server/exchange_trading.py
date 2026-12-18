@@ -15,7 +15,7 @@ SUPPORTED_EXCHANGES = {
 }
 LIVE_ENABLED = False  # Hard lock: this release is paper-trading only.
 LIVE_ACK = "I_UNDERSTAND_SPOT_TRADING_RISK"
-DB_PATH = os.getenv("DATABASE_PATH", "radar.db")
+DB_PATH = os.getenv("DATABASE_PATH", "/var/data/radar.db" if os.path.isdir("/var/data") else "radar.db")
 
 
 class ExchangeError(Exception):

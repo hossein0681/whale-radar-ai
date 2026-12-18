@@ -259,7 +259,7 @@ class RadarApp(App):
         metrics.add_widget(row)
         self.card_text(self.items,'نمودار و بازه زمانی تحلیل',YELLOW,12,True,height=28)
         tfrow=BoxLayout(size_hint_y=None,height=dp(38),spacing=dp(4))
-        for label,days in [('۳۰ دقیقه',1),('۴ ساعت',7),('۱ روز',14),('۷ روز',30),('۳۰ روز',90),('۹۰ روز',180),('۱ سال',365)]:
+        for label,days in [('۱ روز',1),('۷ روز',7),('۱۴ روز',14),('۳۰ روز',30),('۹۰ روز',90),('۱۸۰ روز',180),('۱ سال',365)]:
             b=self.button(label,YELLOW if getattr(self,'timeframe_days',1)==days else PANEL,(.04,.04,.04,1) if getattr(self,'timeframe_days',1)==days else WHITE)
             b.bind(on_press=lambda *_ , d=days:self.change_timeframe(d));tfrow.add_widget(b)
         self.items.add_widget(tfrow)
@@ -310,7 +310,7 @@ class RadarApp(App):
         sell=self.button('فروش دارایی',RED,WHITE);sell.bind(on_press=lambda *_:self.load_wallet())
         actions.add_widget(buy);actions.add_widget(sell);trade.add_widget(actions)
         self.add_button('بازگشت به فرصت‌های بازار',PANEL,YELLOW,42).bind(on_press=lambda *_:self.load_coins())
-        self.set_status('تحلیل آماده است | نمونه‌های قیمت یک‌روزه؛ بدون داده کندل OHLC',GREEN)
+        self.set_status('تحلیل کندلی آماده است | بازه انتخابی اعمال شد',GREEN)
 
     def change_timeframe(self,days):
         if not self.selected_coin:return

@@ -33,6 +33,8 @@ def _cipher():
 
 
 def _db():
+    parent = os.path.dirname(os.path.abspath(DB_PATH))
+    os.makedirs(parent, exist_ok=True)
     con = sqlite3.connect(DB_PATH, timeout=30)
     con.row_factory = sqlite3.Row
     con.execute("""CREATE TABLE IF NOT EXISTS exchange_accounts(

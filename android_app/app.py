@@ -87,6 +87,7 @@ class RadarApp(App):
         Window.clearcolor=BG
         self.busy=False;self.coins=[];self.filtered=[];self.page_size=30;self.visible_count=0;self.signal_map={};self.selected_coin=None
         self.buy_fee=.001;self.sell_fee=.001;self.wallet_data={};self.category='ALL';self.sort_key='market_cap';self.timeframe_days=1
+        self.coin_price_labels={};self.position_pnl_labels={};self.live_refresh_busy=False
         self.root=BoxLayout(orientation='vertical',padding=[dp(10),dp(8),dp(10),dp(34)],spacing=dp(6))
         head=BoxLayout(size_hint_y=None,height=dp(62),spacing=dp(8),padding=[dp(5),dp(3)])
         brand=BoxLayout(orientation='vertical',spacing=0)
@@ -110,7 +111,7 @@ class RadarApp(App):
                        size_hint_x=1)
             btn.bind(on_press=fn);nav.add_widget(btn);self.nav_buttons.append(btn)
         self.root.add_widget(nav)
-        self.refresh_wallet_summary();self.load_coins();return self.root
+        self.refresh_wallet_summary();self.load_coins();Clock.schedule_interval(self._auto_refresh,15);return self.root
 
     def open_selected_analysis(self,*_):
         if self.selected_coin:self.analyze_coin(self.selected_coin)
@@ -163,7 +164,7 @@ class RadarApp(App):
             d=self.request('/api/coins');Clock.schedule_once(lambda dt:self.show_coins(d),0)
         except Exception as e:Clock.schedule_once(lambda dt:self.finish_error('خطا در دریافت ارزها: '+str(e)[:120]),0)
     def show_coins(self,d):
-        self.busy=False;self.coins=d.get('coins',[]);self.filtered=list(self.coins);self.market_line.text=fa(f'فهرست بازار | {len(self.coins)} دارایی قابل بررسی');self.render_page(True);self.set_status(f"{len(self.coins)} ارز دریافت شد؛ برای دسته‌بندی تحلیل بازار را اجرا کن.",GREEN)
+        self.busy=False;self.coin_price_labels={};self.coins=d.get('coins',[]);self.filtered=list(self.coins);self.market_line.text=fa(f'فهرست بازار | {len(self.coins)} دارایی قابل بررسی');self.render_page(True);self.set_status(f"{len(self.coins)} ارز دریافت شد؛ قیمت‌ها هر ۱۵ ثانیه تازه می‌شوند.",GREEN)
     def filter_coins(self,*_):
         self.apply_filters()
     def scan_market(self,*_):
@@ -222,7 +223,8 @@ class RadarApp(App):
         labels.add_widget(Label(text=fa(f"{c.get('name','')} ({c.get('symbol','')})"),font_name=FONT_NAME,color=WHITE,font_size=sp(10),halign='right'))
         try:ch=float(c.get('change_24h'));ct=f'{ch:+.2f}%';col=GREEN if ch>=0 else RED
         except Exception:ct='—';col=MUTED
-        labels.add_widget(Label(text=fa(f"قیمت {money(c.get('price'))} | تغییر ۲۴ساعته {ct}"),font_name=FONT_NAME,color=col,font_size=sp(9),halign='right'))
+        price_label=Label(text=fa(f"قیمت {money(c.get('price'))} | تغییر ۲۴ساعته {ct}"),font_name=FONT_NAME,color=col,font_size=sp(9),halign='right')
+        labels.add_widget(price_label);self.coin_price_labels[str(c.get('symbol','')).upper()]=price_label
         scan=self.signal_map.get(c.get('symbol','').upper()+'USDT')
         sig=scan.get('signal') if scan else None
         st={'BUY':'فرصت خرید','SELL':'فرصت فروش','WAIT':'منتظر بمان'}.get(sig,'تحلیل نشده')
@@ -330,6 +332,49 @@ class RadarApp(App):
         self.timeframe_days=days
         self.analyze_coin(self.selected_coin)
 
+
+    def _auto_refresh(self,dt):
+        if self.live_refresh_busy or not getattr(self,'root',None): return
+        self.live_refresh_busy=True
+        self.worker(self._live_refresh_worker)
+    def _live_refresh_worker(self):
+        try:
+            coins=self.request('/api/coins')
+            wallet=self.request('/api/wallet/demo')
+            Clock.schedule_once(lambda dt:self._apply_live_data(coins,wallet),0)
+        except Exception as e:
+            Clock.schedule_once(lambda dt:self._live_refresh_failed(),0)
+    def _live_refresh_failed(self):
+        self.live_refresh_busy=False
+    def _apply_live_data(self,coins,wallet):
+        global USD_TOMAN_RATE
+        self.live_refresh_busy=False
+        rate=float(wallet.get('usd_toman_rate') or 0)
+        if rate>0:
+            USD_TOMAN_RATE=rate;self.usd_toman_rate=rate
+        rows=coins.get('coins',[])
+        by_symbol={str(c.get('symbol','')).upper():c for c in rows}
+        for c in self.coins:
+            fresh=by_symbol.get(str(c.get('symbol','')).upper())
+            if fresh:c.update(fresh)
+        for symbol,label in list(self.coin_price_labels.items()):
+            c=by_symbol.get(symbol)
+            if c:
+                try:
+                    ch=float(c.get('change_24h') or 0); color=GREEN if ch>=0 else RED
+                    label.text=fa(f"قیمت {money(c.get('price'))} | تغییر ۲۴ساعته {ch:+.2f}%")
+                    label.color=color
+                except Exception: pass
+        self.wallet_data=wallet
+        self.buy_fee=float(wallet.get('buy_fee_rate',self.buy_fee));self.sell_fee=float(wallet.get('sell_fee_rate',self.sell_fee))
+        self.balance.text=fa(f"موجودی: {money(wallet.get('balance',0))}")
+        for pos in wallet.get('open_positions',[]):
+            label=self.position_pnl_labels.get(str(pos.get('id')))
+            if label:
+                pnl=pos.get('unrealized_pnl')
+                label.text=fa(signed_money(pnl))
+                label.color=GREEN if (pnl or 0)>=0 else RED
+
     # Wallet and partial sales
     def refresh_wallet_summary(self,*_):self.worker(self._wallet_summary_worker)
     def _load_exchange_rate(self):
@@ -367,18 +412,22 @@ class RadarApp(App):
         positions=d.get('open_positions',[])
         if not positions:self.add_label('هنوز دارایی بازی ثبت نشده است.',MUTED,11)
         coinmap={x.get('symbol','').upper():x for x in self.coins}
+        self.position_pnl_labels={}
         for pos in positions:
             position_card=self.card(padding=10)
             sym=str(pos.get('symbol','')).replace('USDT','');coin=coinmap.get(sym,{})
             row=BoxLayout(size_hint_y=None,height=55,spacing=dp(6))
             if coin.get('image'):row.add_widget(AsyncImage(source=coin['image'],size_hint=(None,None),size=(dp(38),dp(38))))
-            row.add_widget(Label(text=fa(f"{coin.get('name',sym)} ({sym})"),font_name=FONT_NAME,color=WHITE,font_size=sp(11),halign='right'))
-            position_card.add_widget(row)
+            name_label=Label(text=fa(f"{coin.get('name',sym)} ({sym})"),font_name=FONT_NAME,color=WHITE,font_size=sp(11),halign='right')
+            row.add_widget(name_label)
             qty=float(pos.get('remaining_qty') or pos.get('qty') or 0);pnl=pos.get('unrealized_pnl');pc=GREEN if (pnl or 0)>=0 else RED
+            pnl_label=Label(text=fa(signed_money(pnl)),font_name=FONT_NAME,color=pc,font_size=sp(15),bold=True,halign='left')
+            row.add_widget(pnl_label);self.position_pnl_labels[str(pos.get('id'))]=pnl_label
+            position_card.add_widget(row)
             try: pnl_pct=(float(pnl)/(qty*float(pos.get('entry') or 0)))*100 if qty and pos.get('entry') else 0.0
             except Exception: pnl_pct=0.0
             pnl_text=signed_money(pnl)
-            self.card_text(position_card,f"موجودی: {qty:.10g} | قیمت خرید: {money(pos.get('entry'))}\nقیمت فعلی: {money(pos.get('current_price'))} | ارزش فعلی: {money(pos.get('market_value'))}\nسود/زیان: {pnl_text} ({pnl_pct:+.2f}٪) - پیش از کارمزد فروش",pc,10)
+            self.card_text(position_card,f"موجودی: {qty:.10g} | قیمت خرید: {money(pos.get('entry'))}\nقیمت فعلی: {money(pos.get('current_price'))} | ارزش فعلی: {money(pos.get('market_value'))}\nدرصد سود/زیان: {pnl_pct:+.2f}٪ - پیش از کارمزد فروش",WHITE,10)
             inp=field('مقدار ارز برای فروش',str(qty));position_card.add_widget(inp)
             self.card_text(position_card,'انتخاب سریع درصد فروش',MUTED,9)
             pctrow=BoxLayout(size_hint_y=None,height=34,spacing=dp(4))
@@ -417,10 +466,9 @@ class RadarApp(App):
         self.items.clear_widgets();self.scroll.scroll_y=1;self.add_label('تنظیمات مستقل کارمزد معاملات',YELLOW,17)
         settings=self.card(padding=12)
         self.card_text(settings,'این بخش جدا از کیف پول است. مقدار هر کارمزد بین صفر تا ۵ درصد قابل تنظیم است.',MUTED,10)
-        self.card_text(settings,'نرخ تبدیل هر دلار به تومان (دستی و قابل به‌روزرسانی)',YELLOW,11)
-        self.fx_rate_input=field('مثلاً نرخ روز بازار به تومان',str(getattr(self,'usd_toman_rate',0) or ''))
-        settings.add_widget(self.fx_rate_input)
-        self.add_button('ذخیره نرخ تبدیل تومان',YELLOW,(.04,.04,.04,1),40).bind(on_press=self.save_fx_rate)
+        self.card_text(settings,'نرخ دلار بازار آزاد (دریافت خودکار از اینترنت)',YELLOW,11)
+        self.card_text(settings,f"هر دلار: {USD_TOMAN_RATE:,.0f} تومان | منبع: NerkhAra",GREEN,12,True)
+        self.card_text(settings,'نرخ به‌صورت خودکار تازه می‌شود و نیازی به ورود دستی ندارد.',MUTED,9)
         self.card_text(settings,'کارمزد خرید (%)',YELLOW,11);self.buy_fee_input=field('مثلاً 0.1',f'{self.buy_fee*100:g}');settings.add_widget(self.buy_fee_input)
         self.card_text(settings,'کارمزد فروش (%)',YELLOW,11);self.sell_fee_input=field('مثلاً 0.1',f'{self.sell_fee*100:g}');settings.add_widget(self.sell_fee_input)
         self.add_button('ذخیره تنظیمات کارمزد',YELLOW,(.04,.04,.04,1),43).bind(on_press=self.save_fee_settings)
@@ -437,7 +485,7 @@ class RadarApp(App):
     def fx_saved(self,d):
         global USD_TOMAN_RATE
         USD_TOMAN_RATE=float(d['usd_toman_rate']);self.usd_toman_rate=USD_TOMAN_RATE
-        self.set_status('نرخ تبدیل ذخیره شد؛ قیمت‌ها و کیف پول با تومان نمایش داده می‌شوند.',GREEN)
+        self.set_status('نرخ دلار به‌صورت خودکار دریافت می‌شود.',GREEN)
         self.load_wallet()
 
     def save_fee_settings(self,*_):

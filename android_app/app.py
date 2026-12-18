@@ -14,7 +14,7 @@ from kivy.core.window import Window
 from kivy.core.text import LabelBase
 from kivy.uix.image import AsyncImage
 from kivy.uix.widget import Widget
-from kivy.graphics import Color, Line
+from kivy.graphics import Color, Line, RoundedRectangle
 
 API_BASE='https://whale-radar-ai.onrender.com'
 BG=(.035,.045,.065,1); PANEL=(.08,.10,.14,1); YELLOW=(1,.78,.12,1); GREEN=(.15,.78,.48,1); RED=(.95,.28,.30,1); WHITE=(.95,.97,1,1); MUTED=(.68,.73,.80,1)
@@ -34,7 +34,7 @@ def money(v):
     except Exception: return '—'
 
 def field(hint,value=''):
-    return TextInput(text=str(value),hint_text=fa(hint),multiline=False,size_hint_y=None,height=dp(42),font_name=FONT_NAME,font_size=sp(12),background_color=PANEL,foreground_color=WHITE,cursor_color=YELLOW)
+    return TextInput(text=str(value),hint_text=fa(hint),multiline=False,size_hint_y=None,height=42,font_name=FONT_NAME,font_size=sp(12),background_color=PANEL,foreground_color=WHITE,cursor_color=YELLOW)
 
 class PriceChart(Widget):
     def __init__(self,prices,e20,e50,**kw):
@@ -42,33 +42,68 @@ class PriceChart(Widget):
     def draw(self,*_):
         self.canvas.clear()
         if len(self.prices)<2 or self.width<5 or self.height<5:return
-        vals=self.prices+self.e20+self.e50; lo=min(vals); hi=max(vals); span=max(hi-lo,abs(hi)*.00001,1e-12); pad=dp(8)
+        vals=[float(v) for seq in (self.prices,self.e20,self.e50) for v in seq if v is not None]
+        if not vals:return
+        lo=min(vals); hi=max(vals); span=max(hi-lo,abs(hi)*.00001,1e-12); pad=dp(12)
         def pts(seq):
-            n=len(self.prices); out=[]
-            for i,v in enumerate(seq[-n:]):out.extend([self.x+pad+(self.width-2*pad)*i/max(1,n-1),self.y+pad+(self.height-2*pad)*(float(v)-lo)/span])
+            seq=seq[-len(self.prices):]; out=[]
+            for i,v in enumerate(seq):out.extend([self.x+pad+(self.width-2*pad)*i/max(1,len(seq)-1),self.y+pad+(self.height-2*pad)*(float(v)-lo)/span])
             return out
         with self.canvas:
-            Color(.25,.65,1,1);Line(points=pts(self.prices),width=dp(1.7))
-            Color(1,.75,.12,1);Line(points=pts(self.e20),width=dp(1.2))
-            Color(.25,.85,.55,1);Line(points=pts(self.e50),width=dp(1.2))
+            Color(.12,.16,.22,1)
+            for i in range(1,5):
+                y=self.y+self.height*i/5; Line(points=[self.x,y,self.right,y],width=dp(.55))
+            for i in range(1,6):
+                x=self.x+self.width*i/6; Line(points=[x,self.y,x,self.top],width=dp(.55))
+            if self.e50: Color(.18,.82,.55,1);Line(points=pts(self.e50),width=dp(1.7))
+            if self.e20: Color(1,.78,.12,1);Line(points=pts(self.e20),width=dp(1.9))
+            Color(.12,.62,1,1);Line(points=pts(self.prices),width=dp(2.2))
 
 class RadarApp(App):
     def build(self):
         Window.clearcolor=BG
         self.busy=False;self.coins=[];self.filtered=[];self.page_size=30;self.visible_count=0;self.signal_map={};self.selected_coin=None
-        self.buy_fee=.001;self.sell_fee=.001;self.wallet_data={}
-        self.root=BoxLayout(orientation='vertical',padding=[dp(10),dp(8),dp(10),dp(25)],spacing=dp(5))
-        self.header=Label(text='[b]WHALE RADAR AI PRO[/b]',markup=True,font_name=FONT_NAME,color=YELLOW,font_size=sp(20),size_hint_y=None,height=dp(34));self.root.add_widget(self.header)
-        nav=BoxLayout(size_hint_y=None,height=dp(40),spacing=dp(5))
-        for title,fn,bg,fg in [('فهرست ارزها',self.load_coins,YELLOW,(.04,.04,.04,1)),('کیف پول',self.load_wallet,PANEL,WHITE),('تنظیمات کارمزد',self.load_fee_settings,PANEL,YELLOW)]:
-            b=self.button(title,bg,fg);b.bind(on_press=fn);nav.add_widget(b)
-        self.root.add_widget(nav)
-        self.balance=Label(text=fa('در حال اتصال...'),font_name=FONT_NAME,color=GREEN,font_size=sp(11),size_hint_y=None,height=dp(25),halign='right');self.root.add_widget(self.balance)
+        self.buy_fee=.001;self.sell_fee=.001;self.wallet_data={};self.category='ALL';self.sort_key='market_cap'
+        self.root=BoxLayout(orientation='vertical',padding=[dp(10),dp(7),dp(10),dp(8)],spacing=dp(5))
+        head=BoxLayout(size_hint_y=None,height=dp(48),spacing=dp(8))
+        brand=BoxLayout(orientation='vertical',spacing=0)
+        brand.add_widget(Label(text='[b]WHALE RADAR [color=ffc51b]AI PRO[/color][/b]',markup=True,font_name=FONT_NAME,font_size=sp(17),color=WHITE,halign='center'))
+        brand.add_widget(Label(text=fa('تحلیل هوشمند بازار ارزهای دیجیتال'),font_name=FONT_NAME,font_size=sp(9),color=MUTED))
+        head.add_widget(brand);self.root.add_widget(head)
+        self.market_line=Label(text=fa('رصد بازار | تحلیل تکنیکال | معاملات آزمایشی'),font_name=FONT_NAME,color=YELLOW,font_size=sp(10),size_hint_y=None,height=dp(25),halign='center')
+        self.root.add_widget(self.market_line)
+        self.balance=Label(text=fa('در حال اتصال به کیف پول...'),font_name=FONT_NAME,color=GREEN,font_size=sp(11),size_hint_y=None,height=dp(25),halign='center');self.root.add_widget(self.balance)
         self.search=field('جست‌وجوی نام یا نماد ارز...');self.search.bind(text=self.filter_coins);self.root.add_widget(self.search)
-        self.status=Label(text=fa(''),font_name=FONT_NAME,color=MUTED,font_size=sp(10),size_hint_y=None,height=dp(27),halign='right');self.root.add_widget(self.status)
-        self.scroll=ScrollView(do_scroll_x=False);self.items=GridLayout(cols=1,spacing=dp(6),size_hint_y=None,padding=[0,0,0,dp(15)]);self.items.bind(minimum_height=self.items.setter('height'));self.scroll.add_widget(self.items);self.root.add_widget(self.scroll)
+        self.status=Label(text=fa(''),font_name=FONT_NAME,color=MUTED,font_size=sp(9),size_hint_y=None,height=dp(23),halign='right');self.root.add_widget(self.status)
+        self.scroll=ScrollView(do_scroll_x=False,bar_width=dp(3),scroll_type=['bars','content'])
+        self.items=GridLayout(cols=1,spacing=dp(8),size_hint_y=None,padding=[0,dp(3),0,dp(12)]);self.items.bind(minimum_height=self.items.setter('height'));self.scroll.add_widget(self.items);self.root.add_widget(self.scroll)
+        nav=BoxLayout(size_hint_y=None,height=dp(54),spacing=dp(4))
+        for title,fn in [('کیف پول',self.load_wallet),('فرصت‌ها',self.load_coins),('تحلیل',self.open_selected_analysis),('تاریخچه',self.load_history),('تنظیمات',self.load_fee_settings)]:
+            btn=self.button(title,PANEL,YELLOW if title=='فرصت‌ها' else WHITE);btn.bind(on_press=fn);nav.add_widget(btn)
+        self.root.add_widget(nav)
         self.refresh_wallet_summary();self.load_coins();return self.root
 
+    def open_selected_analysis(self,*_):
+        if self.selected_coin:self.analyze_coin(self.selected_coin)
+        else:self.set_status('ابتدا یک ارز را از فهرست انتخاب کن.',YELLOW)
+
+    def card(self,height=None,padding=10,bg=PANEL):
+        box=BoxLayout(orientation='vertical',padding=dp(padding),spacing=dp(5),size_hint_y=None)
+        if height is not None:box.height=dp(height)
+        else:box.bind(minimum_height=box.setter('height'))
+        with box.canvas.before:
+            Color(*bg);box._bg=RoundedRectangle(pos=box.pos,size=box.size,radius=[dp(12)])
+        box.bind(pos=lambda w,v:setattr(w._bg,'pos',v),size=lambda w,v:setattr(w._bg,'size',v))
+        self.items.add_widget(box);return box
+
+    def card_text(self,parent,text,color=WHITE,size=11,bold=False,height=None,align='right'):
+        label=Label(text=fa(text),font_name=FONT_NAME,font_size=sp(size),color=color,markup=False,halign=align,valign='middle',size_hint_y=None)
+        if bold:label.text='[b]'+fa(text)+'[/b]';label.markup=True
+        label.bind(width=lambda w,v:setattr(w,'text_size',(v,None)),texture_size=lambda w,v:setattr(w,'height',max(dp(24),v[1]+dp(5))) if height is None else None)
+        if height is not None:label.height=dp(height)
+        else:
+            label.texture_update();label.height=max(dp(24),label.texture_size[1]+dp(5))
+        parent.add_widget(label);return label
     def button(self,text,bg=PANEL,fg=WHITE):
         return Button(text=fa(text),font_name=FONT_NAME,font_size=sp(10),background_normal='',background_color=bg,color=fg)
     def add_button(self,text,bg=PANEL,fg=WHITE,height=40,fn=None):
@@ -97,7 +132,7 @@ class RadarApp(App):
         try:d=self.request('/api/coins');Clock.schedule_once(lambda dt:self.show_coins(d),0)
         except Exception as e:Clock.schedule_once(lambda dt:self.finish_error('خطا در دریافت ارزها: '+str(e)[:120]),0)
     def show_coins(self,d):
-        self.busy=False;self.coins=d.get('coins',[]);self.filtered=list(self.coins);self.render_page(True);self.set_status(f"{len(self.coins)} ارز دریافت شد؛ برای دسته‌بندی تحلیل بازار را اجرا کن.",GREEN)
+        self.busy=False;self.coins=d.get('coins',[]);self.filtered=list(self.coins);self.market_line.text=fa(f'فهرست بازار | {len(self.coins)} دارایی قابل بررسی');self.render_page(True);self.set_status(f"{len(self.coins)} ارز دریافت شد؛ برای دسته‌بندی تحلیل بازار را اجرا کن.",GREEN)
     def filter_coins(self,*_):
         self.apply_filters()
     def scan_market(self,*_):
@@ -129,11 +164,11 @@ class RadarApp(App):
         self.filtered=rows;self.render_page(True)
     def render_controls(self):
         self.add_button('اسکن و دسته‌بندی ۲۰۰ ارز',YELLOW,(.04,.04,.04,1),38,fn=self.scan_market)
-        row=BoxLayout(size_hint_y=None,height=dp(36),spacing=dp(4))
+        row=BoxLayout(size_hint_y=None,height=36,spacing=dp(4))
         for label,cat in [('همه','ALL'),('فرصت خرید','BUY'),('فرصت فروش','SELL'),('منتظر بمان','WAIT')]:
             b=self.button(label,PANEL,GREEN if cat=='BUY' else RED if cat=='SELL' else YELLOW if cat=='WAIT' else WHITE);b.bind(on_press=lambda *_ , x=cat:self.set_category(x));row.add_widget(b)
         self.items.add_widget(row)
-        row2=BoxLayout(size_hint_y=None,height=dp(36),spacing=dp(4))
+        row2=BoxLayout(size_hint_y=None,height=36,spacing=dp(4))
         for label,key in [('بیشترین رشد','growth'),('بیشترین نزول','decline'),('حجم معاملات','volume'),('ارزش بازار','market_cap')]:
             b=self.button(label,PANEL,YELLOW);b.bind(on_press=lambda *_ , x=key:self.sort_by(x));row2.add_widget(b)
         self.items.add_widget(row2)
@@ -145,9 +180,9 @@ class RadarApp(App):
         for c in batch:self.add_coin_card(c)
         self.visible_count+=len(batch);self.more_button=None
         if self.visible_count<len(self.filtered):
-            b=self.button('نمایش ارزهای بیشتر',YELLOW,(.04,.04,.04,1));b.size_hint_y=None;b.height=dp(40);b.bind(on_press=lambda *_:self.render_page());self.more_button=b;self.items.add_widget(b)
+            b=self.button('نمایش ارزهای بیشتر',YELLOW,(.04,.04,.04,1));b.size_hint_y=None;b.height=40;b.bind(on_press=lambda *_:self.render_page());self.more_button=b;self.items.add_widget(b)
     def add_coin_card(self,c):
-        row=BoxLayout(size_hint_y=None,height=dp(75),padding=dp(4),spacing=dp(5))
+        row=BoxLayout(size_hint_y=None,height=75,padding=dp(4),spacing=dp(5))
         if c.get('image'):row.add_widget(AsyncImage(source=c['image'],size_hint=(None,None),size=(dp(38),dp(38))))
         labels=BoxLayout(orientation='vertical')
         labels.add_widget(Label(text=fa(f"{c.get('name','')} ({c.get('symbol','')})"),font_name=FONT_NAME,color=WHITE,font_size=sp(10),halign='right'))
@@ -170,20 +205,86 @@ class RadarApp(App):
         self.busy=False
         if x.get('error'):self.set_status(x['error'],RED);return
         self.items.clear_widgets();sig=x.get('signal','WAIT');col=GREEN if sig=='BUY' else RED if sig=='SELL' else YELLOW
-        self.add_label(f"{c.get('name')} ({c.get('symbol')})",WHITE,16)
-        self.add_label('وضعیت: '+x.get('signal_fa',{'BUY':'فرصت خرید','SELL':'فرصت فروش','WAIT':'منتظر بمان'}.get(sig,'منتظر بمان')),col,14)
-        chart=PriceChart(x.get('prices',[]),x.get('ema20_series',[]),x.get('ema50_series',[]),size_hint_y=None,height=dp(170));self.items.add_widget(chart)
-        self.add_label('نمودار قیمت آبی | EMA20 زرد | EMA50 سبز',MUTED,9)
-        self.add_label(f"قیمت: {money(x.get('price'))} | امتیاز: {x.get('score','—')}/100\nRSI: {x.get('rsi','—')} | EMA20: {money(x.get('ema20'))}\nEMA50: {money(x.get('ema50'))} | MACD: {x.get('macd','—')}",WHITE,10)
-        self.add_label('دلیل تحلیل:',YELLOW,11);self.add_label(x.get('reason','دلیل کافی از داده‌های فعلی استخراج نشد.'),WHITE,10)
-        for f in x.get('factors',[]):
-            self.add_label(('✓ ' if f.get('positive') else '• ')+f.get('text',''),GREEN if f.get('positive') else RED,9)
-        self.add_label('مبلغ خرید آزمایشی (USDT)',YELLOW,10);self.amount_input=field('مثلاً 100','100');self.items.add_widget(self.amount_input)
-        self.add_button('ثبت خرید آزمایشی',YELLOW,(.04,.04,.04,1),43).bind(on_press=lambda *_:self.paper_buy(x['symbol']))
-        self.add_button('فروش از دارایی‌های این ارز',RED,WHITE,40).bind(on_press=lambda *_:self.load_wallet())
-        self.add_button('تنظیمات کارمزد',PANEL,YELLOW,38).bind(on_press=self.load_fee_settings)
-        self.add_button('بازگشت به فهرست ارزها',PANEL,WHITE,38).bind(on_press=lambda *_:self.render_page(True))
-        self.set_status('تحلیل آماده است؛ سیگنال راهنماست و تضمین سود نیست.',GREEN)
+        status={'BUY':'فرصت خرید','SELL':'فرصت فروش','WAIT':'منتظر بمان'}.get(sig,'منتظر بمان')
+        name=f"{c.get('name','')} ({c.get('symbol','')})"
+        price=x.get('price'); score=x.get('score','—'); rsi=x.get('rsi','—'); macd=x.get('macd','—')
+        # Real market summary cards, sourced from the selected coin's market-list data.
+        summary=self.card(height=76,padding=7)
+        sr=BoxLayout(size_hint_y=None,height=dp(58),spacing=dp(4))
+        try: change=float(c.get('change_24h') or 0); change_text=f'{change:+.2f}%'; change_color=GREEN if change>=0 else RED
+        except Exception: change_text='—'; change_color=MUTED
+        for title,value,clr in [('تغییر ۲۴ ساعت',change_text,change_color),('حجم ۲۴ ساعت',money(c.get('volume_24h')),WHITE),('ارزش بازار',money(c.get('market_cap')),YELLOW)]:
+            cell=BoxLayout(orientation='vertical',spacing=dp(2))
+            self.card_text(cell,title,MUTED,8,height=21,align='center')
+            self.card_text(cell,value,clr,9,True,height=27,align='center')
+            sr.add_widget(cell)
+        summary.add_widget(sr)
+        hero=self.card(height=112,padding=12,bg=(.055,.10,.12,1) if sig=='BUY' else (.12,.055,.07,1) if sig=='SELL' else (.12,.10,.045,1))
+        coinrow=BoxLayout(size_hint_y=None,height=dp(82),spacing=dp(10))
+        if c.get('image'):
+            coinrow.add_widget(AsyncImage(source=c['image'],size_hint=(None,None),size=(dp(52),dp(52))))
+        details=BoxLayout(orientation='vertical',spacing=dp(2))
+        self.card_text(details,name,WHITE,16,True,31)
+        self.card_text(details,status,col,15,True,29)
+        self.card_text(details,'سیگنال راهنماست و تضمین سود نیست',MUTED,8,height=18)
+        coinrow.add_widget(details);hero.add_widget(coinrow)
+        metrics=self.card(height=104,padding=8)
+        row=BoxLayout(size_hint_y=None,height=dp(76),spacing=dp(5))
+        for title,value,clr in [('قیمت فعلی',money(price),WHITE),('امتیاز تحلیل',f'{score}/100',YELLOW),('تغییر روند',status,col)]:
+            cell=BoxLayout(orientation='vertical',padding=dp(5),spacing=dp(4))
+            self.card_text(cell,title,MUTED,9,height=24,align='center')
+            self.card_text(cell,value,clr,11,True,height=32,align='center')
+            row.add_widget(cell)
+        metrics.add_widget(row)
+        self.card_text(self.items,'نمودار قیمت و میانگین‌های متحرک',YELLOW,12,True,height=28)
+        chartbox=self.card(height=210,padding=6,bg=(.025,.035,.052,1))
+        chart=PriceChart(x.get('prices',[]),x.get('ema20_series',[]),x.get('ema50_series',[]),size_hint_y=None,height=dp(165));chartbox.add_widget(chart)
+        self.card_text(chartbox,'قیمت: آبی     EMA20: زرد     EMA50: سبز',MUTED,9,height=22,align='center')
+        self.card_text(self.items,'شاخص‌های تکنیکال',YELLOW,12,True,height=28)
+        ind=self.card(height=92,padding=8)
+        ir=BoxLayout(size_hint_y=None,height=dp(68),spacing=dp(6))
+        for title,value,clr in [('RSI (14)',str(rsi),YELLOW),('EMA20',money(x.get('ema20')),WHITE),('EMA50',money(x.get('ema50')),GREEN)]:
+            cell=BoxLayout(orientation='vertical',spacing=dp(3))
+            self.card_text(cell,title,MUTED,9,height=23,align='center')
+            self.card_text(cell,value,clr,10,True,height=30,align='center')
+            ir.add_widget(cell)
+        ind.add_widget(ir)
+        mac=self.card(height=58,padding=8)
+        self.card_text(mac,f'MACD: {macd}',GREEN if float(macd or 0)>=0 else RED,12,True,height=36,align='center')
+
+        reason=self.card(padding=11,bg=(.035,.105,.075,1) if sig=='BUY' else (.11,.045,.055,1) if sig=='SELL' else (.10,.085,.035,1))
+        self.card_text(reason,'دلیل پیشنهاد تحلیل',col,13,True,height=30)
+        self.card_text(reason,x.get('reason','دلیل کافی از داده‌های فعلی استخراج نشد.'),WHITE,11,height=None)
+        factors=x.get('factors',[])
+        if factors:
+            self.card_text(reason,'بررسی اندیکاتورها',YELLOW,10,True,height=25)
+            for f in factors:
+                positive=bool(f.get('positive'))
+                self.card_text(reason,('✓  ' if positive else '•  ')+f.get('text',''),GREEN if positive else RED,10,height=None)
+        else:
+            self.card_text(reason,'جزئیات تأیید اندیکاتورها در داده دریافتی موجود نیست.',MUTED,9,height=25)
+
+        extra=[]
+        if x.get('support') is not None:extra.append(('حمایت',money(x.get('support')),GREEN))
+        if x.get('resistance') is not None:extra.append(('مقاومت',money(x.get('resistance')),RED))
+        if extra:
+            levels=self.card(height=74,padding=8)
+            rr=BoxLayout(size_hint_y=None,height=dp(52),spacing=dp(5))
+            for t,v,cl in extra:
+                cell=BoxLayout(orientation='vertical')
+                self.card_text(cell,t,MUTED,9,height=22,align='center');self.card_text(cell,v,cl,11,True,height=26,align='center');rr.add_widget(cell)
+            levels.add_widget(rr)
+
+        self.card_text(self.items,'خرید و فروش آزمایشی',YELLOW,12,True,height=28)
+        trade=self.card(height=150,padding=10)
+        self.card_text(trade,'مبلغ خرید (USDT)',MUTED,10,height=22)
+        self.amount_input=field('مثلاً 100','100');trade.add_widget(self.amount_input)
+        actions=BoxLayout(size_hint_y=None,height=dp(44),spacing=dp(7))
+        buy=self.button('خرید آزمایشی',GREEN,(.02,.04,.03,1));buy.bind(on_press=lambda *_:self.paper_buy(x['symbol']))
+        sell=self.button('فروش دارایی',RED,WHITE);sell.bind(on_press=lambda *_:self.load_wallet())
+        actions.add_widget(buy);actions.add_widget(sell);trade.add_widget(actions)
+        self.add_button('بازگشت به فرصت‌های بازار',PANEL,YELLOW,42).bind(on_press=lambda *_:self.load_coins())
+        self.set_status('تحلیل آماده است | نمونه‌های قیمت یک‌روزه؛ بدون داده کندل OHLC',GREEN)
 
     # Wallet and partial sales
     def refresh_wallet_summary(self,*_):self.worker(self._wallet_summary_worker)
@@ -207,7 +308,7 @@ class RadarApp(App):
         coinmap={x.get('symbol','').upper():x for x in self.coins}
         for pos in positions:
             sym=str(pos.get('symbol','')).replace('USDT','');coin=coinmap.get(sym,{})
-            row=BoxLayout(size_hint_y=None,height=dp(55),spacing=dp(6))
+            row=BoxLayout(size_hint_y=None,height=55,spacing=dp(6))
             if coin.get('image'):row.add_widget(AsyncImage(source=coin['image'],size_hint=(None,None),size=(dp(38),dp(38))))
             row.add_widget(Label(text=fa(f"{coin.get('name',sym)} ({sym})"),font_name=FONT_NAME,color=WHITE,font_size=sp(11),halign='right'))
             self.items.add_widget(row)
@@ -215,11 +316,11 @@ class RadarApp(App):
             self.add_label(f"موجودی: {qty:.10g} | خرید: {money(pos.get('entry'))}\nقیمت فعلی: {money(pos.get('current_price'))} | ارزش: {money(pos.get('market_value'))}\nسود/زیان باز: {money(pnl)}",pc,10)
             inp=field('مقدار ارز برای فروش',str(qty));self.items.add_widget(inp)
             self.add_label('انتخاب سریع درصد فروش',MUTED,9)
-            pctrow=BoxLayout(size_hint_y=None,height=dp(34),spacing=dp(4))
+            pctrow=BoxLayout(size_hint_y=None,height=34,spacing=dp(4))
             for pct in (25,50,75,100):
                 b=self.button(f'{pct}%',PANEL,YELLOW);b.bind(on_press=lambda *_ , w=inp,q=qty,k=pct:setattr(w,'text',str(q*k/100)));pctrow.add_widget(b)
             self.items.add_widget(pctrow)
-            b=self.button('فروش مقدار واردشده',RED,WHITE);b.size_hint_y=None;b.height=dp(40);b.bind(on_press=lambda *_ , pid=pos['id'],w=inp,q=qty:self.sell_position(pid,w,q));self.items.add_widget(b)
+            b=self.button('فروش مقدار واردشده',RED,WHITE);b.size_hint_y=None;b.height=40;b.bind(on_press=lambda *_ , pid=pos['id'],w=inp,q=qty:self.sell_position(pid,w,q));self.items.add_widget(b)
         self.add_button('تاریخچه معاملات',PANEL,YELLOW,38).bind(on_press=self.load_history)
         self.add_button('تنظیمات کارمزد (منوی مستقل)',PANEL,YELLOW,38).bind(on_press=self.load_fee_settings)
         self.add_button('بازگشت به فهرست ارزها',PANEL,WHITE,38).bind(on_press=lambda *_:self.load_coins())

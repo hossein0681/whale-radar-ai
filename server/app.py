@@ -504,16 +504,9 @@ def auto_settings_write():
 
 @app.post('/api/exchanges/order')
 def exchange_spot_order():
-    if not _exchange_auth_ok(): return _exchange_auth_error()
-    d = request.get_json(silent=True) or {}
-    try:
-        result = exchange_service.place_spot_market_order(
-            str(d.get('user_id', 'demo')), str(d.get('exchange', '')),
-            str(d.get('symbol', '')), str(d.get('side', '')),
-            float(d.get('quote_amount', 0)), d.get('live_ack'))
-        return jsonify({'ok': True, 'order': result})
-    except Exception as exc:
-        return jsonify({'error': str(exc)[:180]}), 400
+    # Explicit release safety lock: no real exchange orders in this version.
+    return jsonify({'error': 'معاملات واقعی غیرفعال است؛ فقط کیف پول مجازی ۱۰۰ میلیون تومانی قابل استفاده است',
+                    'mode': 'paper_only'}), 403
 
 
 init()

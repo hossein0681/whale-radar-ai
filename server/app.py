@@ -218,7 +218,13 @@ a:hover{background:#263b5d}.note{font-size:12px;color:#91a1b9;margin-top:20px}
 </main></body></html>"""
 
 @app.get('/health')
-def health(): return jsonify({'ok':True,'service':'WHALE RADAR AI PRO','version':'3.0','market_data':'CoinGecko','api_key_configured':bool(COINGECKO_API_KEY)})
+def health():
+    try:
+        with db() as c: c.execute('SELECT 1').fetchone()
+        return jsonify({'ok':True,'database':'connected','database_backend':'postgresql' if os.getenv('DATABASE_URL') else 'sqlite','service':'WHALE RADAR AI PRO','version':'3.1','market_data':'CoinGecko','api_key_configured':bool(COINGECKO_API_KEY)})
+    except Exception as exc:
+        app.logger.exception('database health check failed')
+        return jsonify({'ok':False,'database':'disconnected','error':str(exc)[:160]}),503
 
 @app.get('/api/coins')
 def coins_endpoint():

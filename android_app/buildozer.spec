@@ -9,7 +9,7 @@ package.domain = org.mis
 source.dir = .
 source.include_exts = py,png,jpg,kv,ttf
 
-version = 2.0
+version = 2.1
 
 requirements = python3,kivy,requests,arabic-reshaper,python-bidi
 

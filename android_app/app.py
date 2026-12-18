@@ -24,6 +24,9 @@ if os.path.exists(FONT_PATH):
 
 def fa(v):
     s=str(v)
+    # Keep English tickers, numbers and symbols in natural left-to-right order.
+    if not any('\u0600' <= ch <= '\u06ff' or '\u0750' <= ch <= '\u077f' or '\u08a0' <= ch <= '\u08ff' for ch in s):
+        return s
     try: return get_display(arabic_reshaper.reshape(s), base_dir='R')
     except Exception: return s
 
@@ -64,10 +67,10 @@ class RadarApp(App):
         Window.clearcolor=BG
         self.busy=False;self.coins=[];self.filtered=[];self.page_size=30;self.visible_count=0;self.signal_map={};self.selected_coin=None
         self.buy_fee=.001;self.sell_fee=.001;self.wallet_data={};self.category='ALL';self.sort_key='market_cap'
-        self.root=BoxLayout(orientation='vertical',padding=[dp(9),dp(8),dp(9),dp(7)],spacing=dp(7))
-        head=BoxLayout(size_hint_y=None,height=dp(58),spacing=dp(8),padding=[dp(5),dp(3)])
+        self.root=BoxLayout(orientation='vertical',padding=[dp(10),dp(8),dp(10),dp(12)],spacing=dp(8))
+        head=BoxLayout(size_hint_y=None,height=dp(62),spacing=dp(8),padding=[dp(5),dp(3)])
         brand=BoxLayout(orientation='vertical',spacing=0)
-        brand.add_widget(Label(text='[b]WHALE RADAR [color=ffc51b]AI PRO[/color][/b]',markup=True,font_name=FONT_NAME,font_size=sp(18),color=WHITE,halign='center'))
+        brand.add_widget(Label(text='[b]WHALE RADAR [color=ffc51b]AI PRO[/color][/b]',markup=True,font_name=FONT_NAME,font_size=sp(19),color=WHITE,halign='center'))
         brand.add_widget(Label(text=fa('تحلیل هوشمند بازار ارزهای دیجیتال'),font_name=FONT_NAME,font_size=sp(9),color=MUTED))
         head.add_widget(brand);self.root.add_widget(head)
         self.market_line=Label(text=fa('رصد بازار | تحلیل تکنیکال | معاملات آزمایشی'),font_name=FONT_NAME,color=YELLOW,font_size=sp(10),size_hint_y=None,height=dp(25),halign='center')
@@ -77,9 +80,15 @@ class RadarApp(App):
         self.status=Label(text=fa(''),font_name=FONT_NAME,color=MUTED,font_size=sp(9),size_hint_y=None,height=dp(23),halign='right');self.root.add_widget(self.status)
         self.scroll=ScrollView(do_scroll_x=False,bar_width=dp(3),scroll_type=['bars','content'])
         self.items=GridLayout(cols=1,spacing=dp(8),size_hint_y=None,padding=[0,dp(3),0,dp(12)]);self.items.bind(minimum_height=self.items.setter('height'));self.scroll.add_widget(self.items);self.root.add_widget(self.scroll)
-        nav=BoxLayout(size_hint_y=None,height=dp(58),spacing=dp(5),padding=[dp(2),dp(3)])
-        for title,fn in [('کیف پول',self.load_wallet),('فرصت‌ها',self.load_coins),('تحلیل',self.open_selected_analysis),('تاریخچه',self.load_history),('تنظیمات',self.load_fee_settings)]:
-            btn=self.button(title,PANEL,YELLOW if title=='فرصت‌ها' else WHITE);btn.bind(on_press=fn);nav.add_widget(btn)
+        # Fixed, thumb-friendly bottom navigation; each destination opens its own view.
+        nav=BoxLayout(size_hint_y=None,height=dp(66),spacing=dp(5),padding=[dp(2),dp(4)])
+        nav_items=[('◈\nکیف پول',self.load_wallet),('◆\nفرصت‌ها',self.load_coins),('⌕\nتحلیل',self.open_selected_analysis),('▤\nتاریخچه',self.load_history),('⚙\nتنظیمات',self.load_fee_settings)]
+        self.nav_buttons=[]
+        for label,fn in nav_items:
+            btn=Button(text=fa(label),font_name=FONT_NAME,font_size=sp(9),halign='center',valign='middle',
+                       background_normal='',background_down='',background_color=PANEL,color=WHITE,
+                       size_hint_x=1)
+            btn.bind(on_press=fn);nav.add_widget(btn);self.nav_buttons.append(btn)
         self.root.add_widget(nav)
         self.refresh_wallet_summary();self.load_coins();return self.root
 
@@ -182,11 +191,11 @@ class RadarApp(App):
         if self.visible_count<len(self.filtered):
             b=self.button('نمایش ارزهای بیشتر',YELLOW,(.04,.04,.04,1));b.size_hint_y=None;b.height=40;b.bind(on_press=lambda *_:self.render_page());self.more_button=b;self.items.add_widget(b)
     def add_coin_card(self,c):
-        row=BoxLayout(size_hint_y=None,height=dp(82),padding=dp(8),spacing=dp(8))
+        row=BoxLayout(size_hint_y=None,height=dp(94),padding=dp(10),spacing=dp(10))
         with row.canvas.before:
             Color(*PANEL); row._bg=RoundedRectangle(pos=row.pos,size=row.size,radius=[dp(13)])
         row.bind(pos=lambda w,v:setattr(w._bg,'pos',v),size=lambda w,v:setattr(w._bg,'size',v))
-        if c.get('image'):row.add_widget(AsyncImage(source=c['image'],size_hint=(None,None),size=(dp(38),dp(38))))
+        if c.get('image'):row.add_widget(AsyncImage(source=c['image'],size_hint=(None,None),size=(dp(44),dp(44))))
         labels=BoxLayout(orientation='vertical')
         labels.add_widget(Label(text=fa(f"{c.get('name','')} ({c.get('symbol','')})"),font_name=FONT_NAME,color=WHITE,font_size=sp(10),halign='right'))
         try:ch=float(c.get('change_24h'));ct=f'{ch:+.2f}%';col=GREEN if ch>=0 else RED
@@ -197,7 +206,7 @@ class RadarApp(App):
         st={'BUY':'فرصت خرید','SELL':'فرصت فروش','WAIT':'منتظر بمان'}.get(sig,'تحلیل نشده')
         sc=GREEN if sig=='BUY' else RED if sig=='SELL' else YELLOW if sig=='WAIT' else MUTED
         labels.add_widget(Label(text=fa('وضعیت: '+st),font_name=FONT_NAME,color=sc,font_size=sp(9),halign='right'))
-        row.add_widget(labels);b=self.button('تحلیل',YELLOW,(.04,.04,.04,1));b.size_hint_x=None;b.width=dp(55);b.bind(on_press=lambda *_ , coin=c:self.analyze_coin(coin));row.add_widget(b);self.items.add_widget(row)
+        row.add_widget(labels);b=self.button('تحلیل',YELLOW,(.04,.04,.04,1));b.size_hint_x=None;b.width=dp(66);b.bind(on_press=lambda *_ , coin=c:self.analyze_coin(coin));row.add_widget(b);self.items.add_widget(row)
     def analyze_coin(self,c):
         if self.busy:return
         self.busy=True;self.selected_coin=c;self.set_status('در حال تحلیل '+c.get('name',''));self.worker(self._analysis_worker,c)
@@ -207,7 +216,7 @@ class RadarApp(App):
     def show_analysis(self,x,c):
         self.busy=False
         if x.get('error'):self.set_status(x['error'],RED);return
-        self.items.clear_widgets();sig=x.get('signal','WAIT');col=GREEN if sig=='BUY' else RED if sig=='SELL' else YELLOW
+        self.items.clear_widgets();self.scroll.scroll_y=1;sig=x.get('signal','WAIT');col=GREEN if sig=='BUY' else RED if sig=='SELL' else YELLOW
         status={'BUY':'فرصت خرید','SELL':'فرصت فروش','WAIT':'منتظر بمان'}.get(sig,'منتظر بمان')
         name=f"{c.get('name','')} ({c.get('symbol','')})"
         price=x.get('price'); score=x.get('score','—'); rsi=x.get('rsi','—'); macd=x.get('macd','—')
@@ -304,7 +313,7 @@ class RadarApp(App):
     def show_wallet_page(self,d):
         self.wallet_data=d;self.buy_fee=float(d.get('buy_fee_rate',self.buy_fee));self.sell_fee=float(d.get('sell_fee_rate',self.sell_fee))
         self.balance.text=fa(f"موجودی: {float(d.get('balance',0)):,.2f} USDT")
-        self.items.clear_widgets();self.add_label('کیف پول آزمایشی',YELLOW,17)
+        self.items.clear_widgets();self.scroll.scroll_y=1;self.add_label('کیف پول آزمایشی',YELLOW,17)
         self.add_label(f"موجودی قابل استفاده: {money(d.get('balance'))} USDT",GREEN,13)
         positions=d.get('open_positions',[])
         if not positions:self.add_label('هنوز دارایی بازی ثبت نشده است.',MUTED,11)
@@ -349,7 +358,7 @@ class RadarApp(App):
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('خطای تنظیمات کارمزد: '+str(e)[:100],RED),0)
     def show_fee_settings(self,d):
         self.buy_fee=float(d.get('buy_fee_rate',self.buy_fee));self.sell_fee=float(d.get('sell_fee_rate',self.sell_fee))
-        self.items.clear_widgets();self.add_label('تنظیمات مستقل کارمزد معاملات',YELLOW,17)
+        self.items.clear_widgets();self.scroll.scroll_y=1;self.add_label('تنظیمات مستقل کارمزد معاملات',YELLOW,17)
         settings=self.card(padding=12)
         self.card_text(settings,'این بخش جدا از کیف پول است. مقدار هر کارمزد بین صفر تا ۵ درصد قابل تنظیم است.',MUTED,10)
         self.card_text(settings,'کارمزد خرید (%)',YELLOW,11);self.buy_fee_input=field('مثلاً 0.1',f'{self.buy_fee*100:g}');settings.add_widget(self.buy_fee_input)
@@ -389,7 +398,7 @@ class RadarApp(App):
         try:d=self.request('/api/trades/demo');Clock.schedule_once(lambda dt:self.show_history(d),0)
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('خطای تاریخچه: '+str(e)[:100],RED),0)
     def show_history(self,d):
-        self.items.clear_widgets();self.add_label('تاریخچه ۱۰۰ معامله اخیر',YELLOW,15)
+        self.items.clear_widgets();self.scroll.scroll_y=1;self.add_label('تاریخچه ۱۰۰ معامله اخیر',YELLOW,15)
         for t in d.get('trades',[]):
             tc=self.card(padding=9)
             self.card_text(tc,f"{t.get('side')} | {t.get('symbol')} | مقدار: {float(t.get('qty',0)):.8g}\nقیمت: {money(t.get('price'))} | کارمزد: {money(t.get('fee'))} | سود/زیان: {money(t.get('pnl'))}",WHITE,10)

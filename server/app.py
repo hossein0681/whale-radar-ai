@@ -1,4 +1,4 @@
-import os, sqlite3, threading, time
+import os, sqlite3, threading, time, uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 import requests
@@ -21,6 +21,8 @@ FX_LOCK = threading.Lock()
 
 def now(): return datetime.now(timezone.utc).isoformat()
 def db():
+    parent = os.path.dirname(os.path.abspath(DB))
+    os.makedirs(parent, exist_ok=True)
     c = sqlite3.connect(DB, timeout=30)
     c.row_factory = sqlite3.Row
     return c
@@ -33,6 +35,7 @@ def init():
         c.execute('''CREATE TABLE IF NOT EXISTS fee_settings(user_id TEXT PRIMARY KEY,buy_fee REAL NOT NULL,sell_fee REAL NOT NULL,updated TEXT)''')
         c.execute('''CREATE TABLE IF NOT EXISTS fx_settings(user_id TEXT PRIMARY KEY,usd_toman REAL NOT NULL,updated TEXT)''')
         c.execute('''CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)''')
+        c.execute('''CREATE TABLE IF NOT EXISTS auto_worker_lock(id INTEGER PRIMARY KEY CHECK(id=1),owner TEXT NOT NULL,lease_until REAL NOT NULL)''')
         columns=[r['name'] for r in c.execute("PRAGMA table_info(positions)").fetchall()]
         if 'remaining_qty' not in columns:
             c.execute("ALTER TABLE positions ADD COLUMN remaining_qty REAL")
@@ -480,17 +483,36 @@ def exchange_balance(exchange_id):
 
 @app.get('/api/auto/settings')
 def auto_settings_read():
-    if not _exchange_auth_ok(): return _exchange_auth_error()
     user = str(request.args.get('user_id', 'demo'))
+    if user != 'demo': return jsonify({'error':'only demo paper account is enabled'}), 403
     return jsonify(exchange_service.get_auto_settings(user))
 
 
 @app.post('/api/auto/settings')
 def auto_settings_write():
-    if not _exchange_auth_ok(): return _exchange_auth_error()
     d = request.get_json(silent=True) or {}
-    try: return jsonify(exchange_service.save_auto_settings(str(d.get('user_id', 'demo')), d))
+    user = str(d.get('user_id', 'demo'))
+    if user != 'demo' or str(d.get('mode','paper')) != 'paper': return jsonify({'error':'فقط حساب مجازی مجاز است'}), 403
+    try: return jsonify(exchange_service.save_auto_settings(user, d))
     except Exception as exc: return jsonify({'error': str(exc)[:180]}), 400
+
+
+@app.post('/api/auto/control')
+def auto_control():
+    d=request.get_json(silent=True) or {}; user=str(d.get('user_id','demo')); enabled=bool(d.get('enabled'))
+    if user!='demo': return jsonify({'error':'only demo paper account is enabled'}),403
+    current=exchange_service.get_auto_settings(user)
+    current.update(enabled=enabled,mode='paper')
+    try: return jsonify(exchange_service.save_auto_settings(user,current))
+    except Exception as exc: return jsonify({'error':str(exc)[:180]}),400
+
+
+@app.get('/api/auto/status')
+def auto_status():
+    settings=exchange_service.get_auto_settings('demo')
+    with db() as c:
+        lock=c.execute('SELECT lease_until FROM auto_worker_lock WHERE id=1').fetchone()
+    return jsonify({**settings,'worker_alive':bool(lock and float(lock['lease_until'])>time.time()),'mode':'paper'})
 
 
 @app.post('/api/exchanges/order')
@@ -500,5 +522,89 @@ def exchange_spot_order():
                     'mode': 'paper_only'}), 403
 
 
+
+# Single-owner paper-trading engine. It runs inside the web service so it shares
+# the same persistent disk/database as the API; a SQLite lease prevents duplicate
+# execution when Gunicorn starts multiple worker processes.
+_AUTO_WORKER_ID = str(uuid.uuid4())
+
+def _auto_claim_lease():
+    now_ts=time.time()
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        row=c.execute('SELECT owner,lease_until FROM auto_worker_lock WHERE id=1').fetchone()
+        if row and row['owner']!=_AUTO_WORKER_ID and float(row['lease_until'])>now_ts:
+            return False
+        c.execute('INSERT INTO auto_worker_lock(id,owner,lease_until) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,lease_until=excluded.lease_until',
+                  (_AUTO_WORKER_ID,now_ts+900))
+        return True
+
+def _auto_heartbeat():
+    with db() as c:
+        c.execute('UPDATE auto_worker_lock SET lease_until=? WHERE id=1 AND owner=?',(time.time()+900,_AUTO_WORKER_ID))
+
+def _auto_cycle():
+    settings=exchange_service.get_auto_settings('demo')
+    if not settings.get('enabled') or settings.get('mode')!='paper': return
+    client=app.test_client()
+    stop=float(settings.get('stop_loss_pct',2)); take=float(settings.get('take_profit_pct',4))
+    sell_fee=get_fees('demo').get('sell_fee_rate',DEFAULT_SELL_FEE)
+    with db() as c:
+        positions=[dict(x) for x in c.execute("SELECT * FROM positions WHERE user_id='demo' AND status='OPEN'").fetchall()]
+    # Exit positions first, using fresh prices and the existing atomic paper-sell route.
+    for pos in positions:
+        try:
+            price=ticker_price(pos['symbol']); entry=float(pos['entry'])
+            if entry<=0: continue
+            change=(price-entry)/entry*100
+            if change<=-stop or change>=take:
+                client.post('/api/paper/sell',json={'user_id':'demo','position_id':pos['id'],
+                    'quantity':float(pos.get('remaining_qty') or pos['qty']),'fee_rate':sell_fee})
+        except Exception as exc:
+            app.logger.warning('auto exit skipped for %s: %s',pos.get('symbol'),str(exc)[:120])
+    # Daily loss guard uses realized P/L in the same quote currency as the wallet.
+    today=datetime.now(timezone.utc).date().isoformat()
+    with db() as c:
+        rows=c.execute("SELECT COALESCE(SUM(pnl),0) AS pnl FROM trades WHERE user_id='demo' AND side='SELL' AND created LIKE ?",(today+'%',)).fetchone()
+        realized=float(rows['pnl'] or 0)
+    if realized<=-abs(float(settings.get('max_daily_loss',20))):
+        settings['enabled']=False
+        exchange_service.save_auto_settings('demo',settings)
+        app.logger.warning('paper auto-trading paused by daily loss limit')
+        return
+    # Refresh scan on its own 10-minute cache; never enter the same symbol twice.
+    response=client.get('/api/scan')
+    if response.status_code!=200: return
+    signals=(response.get_json(silent=True) or {}).get('signals',[])
+    with db() as c:
+        opened=[x['symbol'] for x in c.execute("SELECT symbol FROM positions WHERE user_id='demo' AND status='OPEN'").fetchall()]
+        count=len(opened)
+    max_positions=int(settings.get('max_open_positions',3))
+    if count>=max_positions: return
+    wallet_data=wallet('demo'); balance=float(wallet_data.get('balance') or 0)
+    size=float(settings.get('order_size',10))
+    if balance<=0 or size<=0: return
+    for signal in signals:
+        symbol=str(signal.get('symbol') or '').upper()
+        score=float(signal.get('score') or signal.get('growth_probability') or 0)
+        if not symbol.endswith('USDT') or symbol in opened or signal.get('signal')!='BUY' or score<70: continue
+        order=min(size,balance/(1+get_fees('demo').get('buy_fee_rate',DEFAULT_BUY_FEE)))
+        if order<1: break
+        result=client.post('/api/paper/buy',json={'user_id':'demo','symbol':symbol,'quote_amount':order,
+            'fee_rate':get_fees('demo').get('buy_fee_rate',DEFAULT_BUY_FEE)})
+        if result.status_code==200: break
+
+def _auto_worker_loop():
+    while True:
+        try:
+            if _auto_claim_lease():
+                _auto_heartbeat()
+                _auto_cycle()
+                _auto_heartbeat()
+        except Exception as exc:
+            app.logger.exception('paper auto engine cycle failed: %s',str(exc)[:180])
+        time.sleep(60)
+
 init()
+threading.Thread(target=_auto_worker_loop,name='paper-auto-engine',daemon=True).start()
 if __name__=='__main__': app.run(host='0.0.0.0',port=int(os.environ.get('PORT','8000')))

@@ -67,7 +67,7 @@ class RadarApp(App):
         Window.clearcolor=BG
         self.busy=False;self.coins=[];self.filtered=[];self.page_size=30;self.visible_count=0;self.signal_map={};self.selected_coin=None
         self.buy_fee=.001;self.sell_fee=.001;self.wallet_data={};self.category='ALL';self.sort_key='market_cap'
-        self.root=BoxLayout(orientation='vertical',padding=[dp(10),dp(8),dp(10),dp(12)],spacing=dp(8))
+        self.root=BoxLayout(orientation='vertical',padding=[dp(10),dp(8),dp(10),dp(34)],spacing=dp(6))
         head=BoxLayout(size_hint_y=None,height=dp(62),spacing=dp(8),padding=[dp(5),dp(3)])
         brand=BoxLayout(orientation='vertical',spacing=0)
         brand.add_widget(Label(text='[b]WHALE RADAR [color=ffc51b]AI PRO[/color][/b]',markup=True,font_name=FONT_NAME,font_size=sp(19),color=WHITE,halign='center'))
@@ -81,11 +81,11 @@ class RadarApp(App):
         self.scroll=ScrollView(do_scroll_x=False,bar_width=dp(3),scroll_type=['bars','content'])
         self.items=GridLayout(cols=1,spacing=dp(8),size_hint_y=None,padding=[0,dp(3),0,dp(12)]);self.items.bind(minimum_height=self.items.setter('height'));self.scroll.add_widget(self.items);self.root.add_widget(self.scroll)
         # Fixed, thumb-friendly bottom navigation; each destination opens its own view.
-        nav=BoxLayout(size_hint_y=None,height=dp(66),spacing=dp(5),padding=[dp(2),dp(4)])
-        nav_items=[('◈\nکیف پول',self.load_wallet),('◆\nفرصت‌ها',self.load_coins),('⌕\nتحلیل',self.open_selected_analysis),('▤\nتاریخچه',self.load_history),('⚙\nتنظیمات',self.load_fee_settings)]
+        nav=BoxLayout(size_hint_y=None,height=dp(54),spacing=dp(4),padding=[dp(2),dp(3)])
+        nav_items=[('کیف پول',self.load_wallet),('فرصت‌ها',self.load_coins),('تحلیل',self.open_selected_analysis),('تاریخچه',self.load_history),('تنظیمات',self.load_fee_settings)]
         self.nav_buttons=[]
         for label,fn in nav_items:
-            btn=Button(text=fa(label),font_name=FONT_NAME,font_size=sp(9),halign='center',valign='middle',
+            btn=Button(text=fa(label),font_name=FONT_NAME,font_size=sp(10),halign='center',valign='middle',
                        background_normal='',background_down='',background_color=PANEL,color=WHITE,
                        size_hint_x=1)
             btn.bind(on_press=fn);nav.add_widget(btn);self.nav_buttons.append(btn)

@@ -18,9 +18,21 @@ from kivy.graphics import Color, Line, RoundedRectangle
 
 API_BASE='https://whale-radar-ai.onrender.com'
 BG=(.018,.024,.038,1); PANEL=(.055,.075,.105,1); YELLOW=(1,.76,.08,1); GREEN=(.15,.78,.48,1); RED=(.95,.28,.30,1); WHITE=(.95,.97,1,1); MUTED=(.68,.73,.80,1)
-FONT_PATH=os.path.join(os.path.dirname(os.path.abspath(__file__)),'Vazirmatn-Regular.ttf'); FONT_NAME='NotoSansArabic'
-if os.path.exists(FONT_PATH):
-    LabelBase.register(name='NotoSansArabic',fn_regular=FONT_PATH); FONT_NAME='NotoSansArabic'
+FONT_PATH=os.path.join(os.path.dirname(os.path.abspath(__file__)),'Vazirmatn-Regular.ttf')
+FONT_NAME='Roboto'
+# Register Vazirmatn for both explicit app labels and Kivy's default font.
+# Supplying every style avoids Kivy falling back to a Latin-only bold/italic face.
+if os.path.isfile(FONT_PATH):
+    try:
+        LabelBase.register(name='Vazirmatn', fn_regular=FONT_PATH, fn_bold=FONT_PATH,
+                           fn_italic=FONT_PATH, fn_bolditalic=FONT_PATH)
+        LabelBase.register(name='Roboto', fn_regular=FONT_PATH, fn_bold=FONT_PATH,
+                           fn_italic=FONT_PATH, fn_bolditalic=FONT_PATH)
+        FONT_NAME='Vazirmatn'
+    except Exception as font_error:
+        print('FONT_LOAD_ERROR:', repr(font_error))
+else:
+    print('FONT_FILE_MISSING:', FONT_PATH)
 
 def fa(v):
     s=str(v)

@@ -14,6 +14,8 @@ HTTP = requests.Session()
 COINS = {}
 COIN_ROWS, COIN_ROWS_AT = [], 0
 COIN_LIST_LOCK = threading.Lock()
+FX_CACHE = {'rate': 0.0, 'at': 0.0, 'updated_at': None}
+FX_LOCK = threading.Lock()
 
 
 def now(): return datetime.now(timezone.utc).isoformat()
@@ -29,14 +31,24 @@ def init():
         c.execute('''CREATE TABLE IF NOT EXISTS trades(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT,symbol TEXT,side TEXT,qty REAL,price REAL,fee REAL,pnl REAL,created TEXT)''')
         c.execute('''CREATE TABLE IF NOT EXISTS fee_settings(user_id TEXT PRIMARY KEY,buy_fee REAL NOT NULL,sell_fee REAL NOT NULL,updated TEXT)''')
         c.execute('''CREATE TABLE IF NOT EXISTS fx_settings(user_id TEXT PRIMARY KEY,usd_toman REAL NOT NULL,updated TEXT)''')
+        c.execute('''CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)''')
         columns=[r['name'] for r in c.execute("PRAGMA table_info(positions)").fetchall()]
         if 'remaining_qty' not in columns:
             c.execute("ALTER TABLE positions ADD COLUMN remaining_qty REAL")
             c.execute("UPDATE positions SET remaining_qty=qty WHERE remaining_qty IS NULL")
 
 def wallet(user_id):
+    fx = get_fx(user_id)
+    rate = float(fx.get('usd_toman_rate') or 0)
+    # The demo wallet starts at exactly 100 million toman, stored internally in USD.
+    start_balance = 100_000_000.0 / rate if user_id == 'demo' and rate > 0 else INITIAL_BALANCE
     with db() as c:
-        c.execute('INSERT OR IGNORE INTO wallets VALUES(?,?,?)', (user_id, INITIAL_BALANCE, INITIAL_BALANCE))
+        c.execute('INSERT OR IGNORE INTO wallets VALUES(?,?,?)', (user_id, start_balance, start_balance))
+        if user_id == 'demo' and rate > 0:
+            done = c.execute("SELECT value FROM app_meta WHERE key='demo_wallet_toman_seeded'").fetchone()
+            if not done:
+                c.execute('UPDATE wallets SET balance=?,initial_balance=? WHERE user_id=?', (start_balance, start_balance, user_id))
+                c.execute("INSERT INTO app_meta(key,value) VALUES('demo_wallet_toman_seeded',?)", (now(),))
         r = c.execute('SELECT * FROM wallets WHERE user_id=?', (user_id,)).fetchone()
         return dict(r)
 
@@ -49,7 +61,7 @@ def cg_get(path, params=None):
 def refresh_coin_list(force=False):
     global COIN_ROWS, COIN_ROWS_AT, COINS
     with COIN_LIST_LOCK:
-        if COIN_ROWS and not force and time.time()-COIN_ROWS_AT < 600: return COIN_ROWS
+        if COIN_ROWS and not force and time.time()-COIN_ROWS_AT < 15: return COIN_ROWS
         rows = cg_get('/coins/markets', {'vs_currency':'usd','order':'market_cap_desc','per_page':250,'page':1,'sparkline':'false','price_change_percentage':'24h'})
         good = [x for x in rows if float(x.get('market_cap') or 0)>=20_000_000 and float(x.get('total_volume') or 0)>=500_000 and x.get('id') and x.get('symbol')][:200]
         COIN_ROWS = [{'id':x['id'],'symbol':str(x['symbol']).upper(),'name':x.get('name') or str(x['symbol']).upper(),'image':x.get('image') or '', 'price':x.get('current_price'),'change_24h':x.get('price_change_percentage_24h'),'market_cap':x.get('market_cap'),'volume_24h':x.get('total_volume'),'market_cap_rank':x.get('market_cap_rank')} for x in good]
@@ -128,11 +140,22 @@ def get_fees(user):
     return {'buy_fee_rate':float(r['buy_fee']) if r else DEFAULT_BUY_FEE,'sell_fee_rate':float(r['sell_fee']) if r else DEFAULT_SELL_FEE}
 
 def get_fx(user):
-    with db() as c:
-        r=c.execute('SELECT usd_toman FROM fx_settings WHERE user_id=?',(user,)).fetchone()
-    try: default=float(os.environ.get('USD_TOMAN_RATE','0'))
-    except ValueError: default=0
-    return {'usd_toman_rate':float(r['usd_toman']) if r else default}
+    # NerkhAra publishes Tehran free-market USD prices in toman (IRT), without an API key.
+    # Refresh the quote at most once per minute and retain the last good value on outages.
+    with FX_LOCK:
+        if not FX_CACHE['rate'] or time.time() - FX_CACHE['at'] >= 60:
+            try:
+                response = HTTP.get('https://nerkhara.com/api/v1/latest/usd.json', timeout=10)
+                response.raise_for_status()
+                item = response.json().get('item') or {}
+                rate = float(item.get('price') or 0)
+                if rate > 1000 and str(item.get('unit','')).upper() == 'IRT' and not item.get('stale', False):
+                    FX_CACHE.update(rate=rate, at=time.time(), updated_at=item.get('updated_utc'))
+            except Exception:
+                pass
+        rate = float(FX_CACHE['rate'] or 0)
+        updated = FX_CACHE.get('updated_at')
+    return {'usd_toman_rate': rate, 'fx_source': 'NerkhAra / Tehran free market', 'fx_updated_at': updated}
 
 @app.get('/api/settings/fx/<user_id>')
 def read_fx_settings(user_id):

@@ -27,6 +27,11 @@ def init():
         c.execute('''CREATE TABLE IF NOT EXISTS wallets(user_id TEXT PRIMARY KEY,balance REAL NOT NULL,initial_balance REAL NOT NULL)''')
         c.execute('''CREATE TABLE IF NOT EXISTS positions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT,symbol TEXT,qty REAL,entry REAL,status TEXT,created TEXT)''')
         c.execute('''CREATE TABLE IF NOT EXISTS trades(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT,symbol TEXT,side TEXT,qty REAL,price REAL,fee REAL,pnl REAL,created TEXT)''')
+        c.execute('''CREATE TABLE IF NOT EXISTS fee_settings(user_id TEXT PRIMARY KEY,buy_fee REAL NOT NULL,sell_fee REAL NOT NULL,updated TEXT)''')
+        columns=[r['name'] for r in c.execute("PRAGMA table_info(positions)").fetchall()]
+        if 'remaining_qty' not in columns:
+            c.execute("ALTER TABLE positions ADD COLUMN remaining_qty REAL")
+            c.execute("UPDATE positions SET remaining_qty=qty WHERE remaining_qty IS NULL")
 
 def wallet(user_id):
     with db() as c:
@@ -90,14 +95,45 @@ def analyze(symbol):
     elif rsi>70: score-=15
     score += 10 if macd>0 else -10
     score=max(0,min(100,score)); signal='BUY' if score>=70 else 'SELL' if score<=30 else 'WAIT'
-    reasons={'BUY':'乇賵賳丿 賵 卮丕禺氐鈥屬囏� 卮乇丕蹖胤 賳爻亘鬲丕賸 賲爻丕毓丿 禺乇蹖丿 乇丕 賳卮丕賳 賲蹖鈥屫囐嗀�.','SELL':'囟毓賮 乇賵賳丿 蹖丕 卮丕禺氐鈥屬囏� 丿蹖丿賴 賲蹖鈥屫促堌� 乇蹖爻讴 禺乇賵噩 乇丕 亘乇乇爻蹖 讴賳蹖丿.','WAIT':'卮丕禺氐鈥屬囏� 爻蹖诏賳丕賱 賴賲鈥屫囏� 賵 讴丕賮蹖 賳丿丕乇賳丿貨 亘賴鬲乇 丕爻鬲 氐亘乇 讴賳蹖丿.'}
-    return {'symbol':symbol,'price':price,'rsi':round(rsi,2),'ema20':round(e20,8),'ema50':round(e50,8),'macd':round(macd,8),'score':score,'signal':signal,'signal_fa':{'BUY':'賮乇氐鬲 禺乇蹖丿','SELL':'賮乇賵卮 / 禺乇賵噩','WAIT':'賲賳鬲馗乇 亘賲丕賳'}[signal],'reason':reasons[signal],'data_source':'CoinGecko','timeframe':'賳賲賵賳賴鈥屬囏й� 賯蹖賲鬲 蹖讴鈥屫辟堌操囏� 賳賴 讴賳丿賱 OHLC','prices':closes,'ema20_series':e20s,'ema50_series':e50s}
+    factors=[]
+    factors.append(('賯蹖賲鬲 亘丕賱丕鬲乇 丕夭 EMA20 丕爻鬲' if price>e20 else '賯蹖賲鬲 倬丕蹖蹖賳鈥屫� 丕夭 EMA20 丕爻鬲', price>e20))
+    factors.append(('EMA20 亘丕賱丕鬲乇 丕夭 EMA50 丕爻鬲' if e20>e50 else 'EMA20 倬丕蹖蹖賳鈥屫� 丕夭 EMA50 丕爻鬲', e20>e50))
+    if rsi < 35: factors.append((f'RSI 亘乇丕亘乇 {rsi:.1f} 賵 丿乇 賲丨丿賵丿賴 丕卮亘丕毓 賮乇賵卮 丕爻鬲', True))
+    elif rsi > 70: factors.append((f'RSI 亘乇丕亘乇 {rsi:.1f} 賵 丿乇 賲丨丿賵丿賴 丕卮亘丕毓 禺乇蹖丿 丕爻鬲', False))
+    else: factors.append((f'RSI 亘乇丕亘乇 {rsi:.1f} 賵 丿乇 賲丨丿賵丿賴 賲蹖丕賳蹖 丕爻鬲', 45 <= rsi <= 65))
+    factors.append(('MACD 賲孬亘鬲 丕爻鬲 賵 賲賵賲賳鬲賵賲 氐毓賵丿蹖 乇丕 賳卮丕賳 賲蹖鈥屫囏�' if macd>0 else 'MACD 賲賳賮蹖 丕爻鬲 賵 賲賵賲賳鬲賵賲 賳夭賵賱蹖 乇丕 賳卮丕賳 賲蹖鈥屫囏�', macd>0))
+    positives=[t for t,ok in factors if ok]; negatives=[t for t,ok in factors if not ok]
+    if signal=='BUY':
+        reason='丿賱丕蹖賱 賮乇氐鬲 禺乇蹖丿: '+'貨 '.join(positives)+'.'
+    elif signal=='SELL':
+        reason='丿賱丕蹖賱 賮卮丕乇 賮乇賵卮: '+'貨 '.join(negatives)+'.'
+    else:
+        reason='賴賳賵夭 鬲兀蹖蹖丿 讴丕賮蹖 賵噩賵丿 賳丿丕乇丿. 賳卮丕賳賴鈥屬囏й� 賲孬亘鬲: '+'貨 '.join(positives[:2])+' | 賳卮丕賳賴鈥屬囏й� 賲賳賮蹖: '+'貨 '.join(negatives[:2])+'.'
+    return {'symbol':symbol,'price':price,'rsi':round(rsi,2),'ema20':round(e20,8),'ema50':round(e50,8),'macd':round(macd,8),'score':score,'signal':signal,'signal_fa':{'BUY':'賮乇氐鬲 禺乇蹖丿','SELL':'賮乇氐鬲 賮乇賵卮','WAIT':'賲賳鬲馗乇 亘賲丕賳'}[signal],'reason':reason,'factors':[{'text':t,'positive':ok} for t,ok in factors],'data_source':'CoinGecko','timeframe':'賳賲賵賳賴鈥屬囏й� 賯蹖賲鬲 蹖讴鈥屫辟堌操囏� 賳賴 讴賳丿賱 OHLC','prices':closes,'ema20_series':e20s,'ema50_series':e50s}
 
 def fee_rate(data, key, default):
     try: v=float(data.get(key,default))
     except (TypeError,ValueError): v=default
     if not 0 <= v <= 0.05: raise ValueError('Fee rate must be between 0 and 5 percent')
     return v
+
+def get_fees(user):
+    with db() as c:
+        r=c.execute('SELECT buy_fee,sell_fee FROM fee_settings WHERE user_id=?',(user,)).fetchone()
+    return {'buy_fee_rate':float(r['buy_fee']) if r else DEFAULT_BUY_FEE,'sell_fee_rate':float(r['sell_fee']) if r else DEFAULT_SELL_FEE}
+
+@app.get('/api/settings/fees/<user_id>')
+def read_fee_settings(user_id):
+    return jsonify(get_fees(user_id))
+
+@app.post('/api/settings/fees/<user_id>')
+def write_fee_settings(user_id):
+    d=request.get_json(silent=True) or {}
+    try: bf=fee_rate(d,'buy_fee_rate',DEFAULT_BUY_FEE); sf=fee_rate(d,'sell_fee_rate',DEFAULT_SELL_FEE)
+    except ValueError as e: return jsonify({'error':str(e)}),400
+    with db() as c:
+        c.execute('INSERT INTO fee_settings(user_id,buy_fee,sell_fee,updated) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET buy_fee=excluded.buy_fee,sell_fee=excluded.sell_fee,updated=excluded.updated',(user_id,bf,sf,now()))
+    return jsonify({'ok':True,'buy_fee_rate':bf,'sell_fee_rate':sf})
 
 @app.get('/health')
 def health(): return jsonify({'ok':True,'service':'WHALE RADAR AI PRO','version':'3.0','market_data':'CoinGecko','api_key_configured':bool(COINGECKO_API_KEY)})
@@ -139,7 +175,7 @@ def get_wallet(user_id):
             p.update(current_price=price,market_value=gross,unrealized_pnl=gross-p['qty']*p['entry'])
         except Exception: p.update(current_price=None,market_value=None,unrealized_pnl=None)
         enriched.append(p)
-    return jsonify({**w,'open_positions':enriched,'buy_fee_rate':DEFAULT_BUY_FEE,'sell_fee_rate':DEFAULT_SELL_FEE})
+    return jsonify({**w,'open_positions':enriched,**get_fees(user_id)})
 
 @app.get('/api/wallet/demo')
 def demo_wallet(): return get_wallet('demo')
@@ -152,13 +188,13 @@ def paper_buy():
     if not 0 < amount <= 100000: return jsonify({'error':'invalid order amount'}),400
     try: refresh_coin_list(); coin_id(symbol); price=ticker_price(symbol)
     except Exception as e: return jsonify({'error':'coin or market price unavailable','details':str(e)[:150]}),503
-    fee=amount*fr; qty=amount/price
+    stored=get_fees(user); fr=fee_rate(d,'fee_rate',stored['buy_fee_rate']); fee=amount*fr; qty=amount/price
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
         c.execute('INSERT OR IGNORE INTO wallets VALUES(?,?,?)',(user,INITIAL_BALANCE,INITIAL_BALANCE))
         cur=c.execute('UPDATE wallets SET balance=balance-? WHERE user_id=? AND balance>=?',(amount+fee,user,amount+fee))
         if cur.rowcount != 1: return jsonify({'error':'insufficient virtual balance'}),400
-        cur=c.execute('INSERT INTO positions(user_id,symbol,qty,entry,status,created) VALUES(?,?,?,?,?,?)',(user,symbol,qty,price,'OPEN',now()))
+        cur=c.execute('INSERT INTO positions(user_id,symbol,qty,entry,status,created,remaining_qty) VALUES(?,?,?,?,?,?,?)',(user,symbol,qty,price,'OPEN',now(),qty))
         pid=cur.lastrowid
         c.execute('INSERT INTO trades(user_id,symbol,side,qty,price,fee,pnl,created) VALUES(?,?,?,?,?,?,?,?)',(user,symbol,'BUY',qty,price,fee,0,now()))
         balance=c.execute('SELECT balance FROM wallets WHERE user_id=?',(user,)).fetchone()['balance']
@@ -167,20 +203,55 @@ def paper_buy():
 @app.post('/api/paper/sell')
 def paper_sell():
     d=request.get_json(silent=True) or {}; user=str(d.get('user_id','demo'))
-    try: pid=int(d.get('position_id',0)); fr=fee_rate(d,'fee_rate',DEFAULT_SELL_FEE)
-    except (TypeError,ValueError) as e: return jsonify({'error':str(e) or 'invalid position'}),400
+    try:
+        pid=int(d.get('position_id',0)); stored=get_fees(user)
+        fr=fee_rate(d,'fee_rate',stored['sell_fee_rate'])
+        requested=float(d.get('quantity',0) or 0)
+    except (TypeError,ValueError) as e:
+        return jsonify({'error':str(e) or '賲賯丿丕乇 賮乇賵卮 賳丕賲毓鬲亘乇 丕爻鬲'}),400
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
         pos=c.execute("SELECT * FROM positions WHERE id=? AND user_id=? AND status='OPEN'",(pid,user)).fetchone()
-        if not pos: return jsonify({'error':'position not found or already sold'}),404
+        if not pos: return jsonify({'error':'賲賵賯毓蹖鬲 亘丕夭 倬蹖丿丕 賳卮丿 蹖丕 賯亘賱丕賸 亘爻鬲賴 卮丿賴 丕爻鬲'}),404
+        available=float(pos['remaining_qty'] if pos['remaining_qty'] is not None else pos['qty'])
+        qty=available if requested<=0 else requested
+        if qty<=0 or qty>available+max(1e-12,available*1e-9):
+            return jsonify({'error':f'賲賯丿丕乇 賮乇賵卮 亘蹖卮鬲乇 丕夭 賲賵噩賵丿蹖 賳蹖爻鬲貨 賲賵噩賵丿蹖: {available:.10g}'}),400
         try: price=ticker_price(pos['symbol'])
-        except Exception as e: return jsonify({'error':'market price unavailable','details':str(e)[:150]}),503
-        qty=float(pos['qty']); gross=qty*price; fee=gross*fr; pnl=gross-fee-qty*float(pos['entry'])
+        except Exception as e: return jsonify({'error':'賯蹖賲鬲 亘丕夭丕乇 丿乇 丿爻鬲乇爻 賳蹖爻鬲','details':str(e)[:150]}),503
+        gross=qty*price; fee=gross*fr; pnl=gross-fee-qty*float(pos['entry'])
+        remaining=max(0.0,available-qty)
         c.execute('UPDATE wallets SET balance=balance+? WHERE user_id=?',(gross-fee,user))
-        c.execute("UPDATE positions SET status='CLOSED' WHERE id=? AND status='OPEN'",(pid,))
+        c.execute("UPDATE positions SET remaining_qty=?,qty=?,status=? WHERE id=? AND status='OPEN'",(remaining,remaining,'CLOSED' if remaining<=max(1e-12,available*1e-10) else 'OPEN',pid))
         c.execute('INSERT INTO trades(user_id,symbol,side,qty,price,fee,pnl,created) VALUES(?,?,?,?,?,?,?,?)',(user,pos['symbol'],'SELL',qty,price,fee,pnl,now()))
         balance=c.execute('SELECT balance FROM wallets WHERE user_id=?',(user,)).fetchone()['balance']
-    return jsonify({'ok':True,'position_id':pid,'symbol':pos['symbol'],'sell_price':price,'gross':gross,'pnl':pnl,'fee':fee,'fee_rate':fr,'net_received':gross-fee,'balance':balance,'price_currency':'USD'})
+    return jsonify({'ok':True,'position_id':pid,'symbol':pos['symbol'],'quantity_sold':qty,'remaining_quantity':remaining,'sell_price':price,'gross':gross,'pnl':pnl,'fee':fee,'fee_rate':fr,'net_received':gross-fee,'balance':balance,'price_currency':'USD'})
+
+
+SCAN_CACHE={'at':0,'signals':[]}
+SCAN_LOCK=threading.Lock()
+
+@app.get('/api/scan')
+def scan_market():
+    # A lightweight first-pass screen based on the single market-list response.
+    # Detailed EMA/RSI/MACD analysis is still fetched only when a coin is opened.
+    try:
+        rows=refresh_coin_list()
+        results=[]
+        for row in rows:
+            try: change=float(row.get('change_24h') or 0)
+            except (TypeError,ValueError): change=0.0
+            if change >= 3.0:
+                signal='BUY'; label='賮乇氐鬲 禺乇蹖丿'; reason=f'睾乇亘丕賱 丕賵賱蹖賴: 乇卮丿 鄄鄞爻丕毓鬲賴 {change:.2f}侏貨 亘乇丕蹖 鬲兀蹖蹖丿貙 鬲丨賱蹖賱 丕賳丿蹖讴丕鬲賵乇賴丕 乇丕 亘丕夭 讴賳蹖丿.'
+            elif change <= -3.0:
+                signal='SELL'; label='賮乇氐鬲 賮乇賵卮'; reason=f'睾乇亘丕賱 丕賵賱蹖賴: 丕賮鬲 鄄鄞爻丕毓鬲賴 {change:.2f}侏貨 亘乇丕蹖 鬲兀蹖蹖丿貙 鬲丨賱蹖賱 丕賳丿蹖讴丕鬲賵乇賴丕 乇丕 亘丕夭 讴賳蹖丿.'
+            else:
+                signal='WAIT'; label='賲賳鬲馗乇 亘賲丕賳'; reason=f'睾乇亘丕賱 丕賵賱蹖賴: 鬲睾蹖蹖乇 鄄鄞爻丕毓鬲賴 {change:+.2f}侏貨 丨乇讴鬲 讴丕賮蹖 亘乇丕蹖 丿爻鬲賴鈥屫ㄙ嗀� 禺乇蹖丿/賮乇賵卮 丿蹖丿賴 賳賲蹖鈥屫促堌�.'
+            results.append({'symbol':row['symbol']+'USDT','name':row['name'],'image':row['image'],'price':row['price'],'change_24h':row['change_24h'],'market_cap':row['market_cap'],'volume_24h':row['volume_24h'],'signal':signal,'signal_fa':label,'score':None,'reason':reason,'method':'24h_market_screen'})
+        SCAN_CACHE.update(at=time.time(),signals=results)
+        return jsonify({'signals':results,'cached':False,'method':'24h_market_screen','updated_at':now()})
+    except Exception as e:
+        return jsonify({'error':str(e)[:160]}),503
 
 @app.get('/api/trades/<user_id>')
 def trade_history(user_id):

@@ -78,7 +78,7 @@ class RadarApp(App):
     def build(self):
         Window.clearcolor=BG
         self.busy=False;self.coins=[];self.filtered=[];self.page_size=30;self.visible_count=0;self.signal_map={};self.selected_coin=None
-        self.buy_fee=.001;self.sell_fee=.001;self.wallet_data={};self.category='ALL';self.sort_key='market_cap'
+        self.buy_fee=.001;self.sell_fee=.001;self.wallet_data={};self.category='ALL';self.sort_key='market_cap';self.timeframe_days=1
         self.root=BoxLayout(orientation='vertical',padding=[dp(10),dp(8),dp(10),dp(34)],spacing=dp(6))
         head=BoxLayout(size_hint_y=None,height=dp(62),spacing=dp(8),padding=[dp(5),dp(3)])
         brand=BoxLayout(orientation='vertical',spacing=0)
@@ -221,9 +221,9 @@ class RadarApp(App):
         row.add_widget(labels);b=self.button('تحلیل',YELLOW,(.04,.04,.04,1));b.size_hint_x=None;b.width=dp(66);b.bind(on_press=lambda *_ , coin=c:self.analyze_coin(coin));row.add_widget(b);self.items.add_widget(row)
     def analyze_coin(self,c):
         if self.busy:return
-        self.busy=True;self.selected_coin=c;self.set_status('در حال تحلیل '+c.get('name',''));self.worker(self._analysis_worker,c)
-    def _analysis_worker(self,c):
-        try:d=self.request('/api/analysis/'+c.get('symbol','').upper()+'USDT');Clock.schedule_once(lambda dt:self.show_analysis(d,c),0)
+        self.busy=True;self.selected_coin=c;self.set_status('در حال تحلیل '+c.get('name',''));self.worker(self._analysis_worker,c,getattr(self,'timeframe_days',1))
+    def _analysis_worker(self,c,days=1):
+        try:d=self.request('/api/analysis/'+c.get('symbol','').upper()+'USDT?days='+str(days));Clock.schedule_once(lambda dt:self.show_analysis(d,c),0)
         except Exception as e:Clock.schedule_once(lambda dt:self.finish_error('تحلیل ناموفق: '+str(e)[:120]),0)
     def show_analysis(self,x,c):
         self.busy=False
@@ -260,7 +260,12 @@ class RadarApp(App):
             self.card_text(cell,value,clr,11,True,height=32,align='center')
             row.add_widget(cell)
         metrics.add_widget(row)
-        self.card_text(self.items,'نمودار قیمت و میانگین‌های متحرک',YELLOW,12,True,height=28)
+        self.card_text(self.items,'نمودار و بازه زمانی تحلیل',YELLOW,12,True,height=28)
+        tfrow=BoxLayout(size_hint_y=None,height=dp(38),spacing=dp(4))
+        for label,days in [('۳۰ دقیقه',1),('۴ ساعت',7),('۱ روز',14),('۷ روز',30),('۳۰ روز',90),('۹۰ روز',180),('۱ سال',365)]:
+            b=self.button(label,YELLOW if getattr(self,'timeframe_days',1)==days else PANEL,(.04,.04,.04,1) if getattr(self,'timeframe_days',1)==days else WHITE)
+            b.bind(on_press=lambda *_ , d=days:self.change_timeframe(d));tfrow.add_widget(b)
+        self.items.add_widget(tfrow)
         chartbox=self.card(height=210,padding=6,bg=(.025,.035,.052,1))
         chart=PriceChart(x.get('prices',[]),x.get('ema20_series',[]),x.get('ema50_series',[]),size_hint_y=None,height=dp(165));chartbox.add_widget(chart)
         self.card_text(chartbox,'قیمت: آبی     EMA20: زرد     EMA50: سبز',MUTED,9,height=22,align='center')
@@ -309,6 +314,11 @@ class RadarApp(App):
         actions.add_widget(buy);actions.add_widget(sell);trade.add_widget(actions)
         self.add_button('بازگشت به فرصت‌های بازار',PANEL,YELLOW,42).bind(on_press=lambda *_:self.load_coins())
         self.set_status('تحلیل آماده است | نمونه‌های قیمت یک‌روزه؛ بدون داده کندل OHLC',GREEN)
+
+    def change_timeframe(self,days):
+        if not self.selected_coin:return
+        self.timeframe_days=days
+        self.analyze_coin(self.selected_coin)
 
     # Wallet and partial sales
     def refresh_wallet_summary(self,*_):self.worker(self._wallet_summary_worker)

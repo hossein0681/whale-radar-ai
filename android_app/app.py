@@ -422,6 +422,11 @@ class RadarApp(App):
     def _wallet_page_worker(self):
         try:
             self._load_exchange_rate()
+            # Load the coin catalog before rendering wallet positions so each
+            # held asset can show its market icon even on a cold app launch.
+            if not self.coins:
+                catalog=self.request('/api/coins')
+                self.coins=catalog.get('coins',[])
             d=self.request('/api/wallet/demo');Clock.schedule_once(lambda dt:self.show_wallet_page(d),0)
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('خطای کیف پول: '+str(e)[:110],RED),0)
     def show_wallet_page(self,d):
@@ -597,7 +602,8 @@ class RadarApp(App):
         self.items.clear_widgets();self.scroll.scroll_y=1;self.add_label('تاریخچه ۱۰۰ معامله اخیر',YELLOW,15)
         for t in d.get('trades',[]):
             tc=self.card(padding=9)
-            self.card_text(tc,f"{t.get('side')} | {t.get('symbol')} | مقدار: {float(t.get('qty',0)):.8g}\nقیمت: {money(t.get('price'))} | کارمزد: {money(t.get('fee'))} | سود/زیان: {money(t.get('pnl'))}",WHITE,10)
+            realized = '—' if t.get('side') == 'BUY' else signed_money(t.get('pnl'))
+            self.card_text(tc,f"{t.get('side')} | {t.get('symbol')} | مقدار: {float(t.get('qty',0)):.8g}\nقیمت: {money(t.get('price'))} | کارمزد: {money(t.get('fee'))} | سود/زیان: {realized}",WHITE,10)
         self.add_button('بازگشت به کیف پول',PANEL,WHITE,40).bind(on_press=self.load_wallet)
 
 if __name__=='__main__':RadarApp().run()

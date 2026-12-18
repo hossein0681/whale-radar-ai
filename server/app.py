@@ -5,7 +5,7 @@ import requests
 from flask import Flask, jsonify, request
 
 app = Flask(__name__)
-DB = os.environ.get('DATABASE_PATH', 'radar.db')
+DB = os.environ.get('DATABASE_PATH', '/var/data/radar.db' if os.path.isdir('/var/data') else 'radar.db')
 INITIAL_BALANCE = float(os.environ.get('DEMO_INITIAL_BALANCE', '10000'))
 COINGECKO_BASE = 'https://api.coingecko.com/api/v3'
 COINGECKO_API_KEY = os.environ.get('COINGECKO_API_KEY', '').strip()
@@ -467,24 +467,15 @@ def exchange_accounts():
 
 @app.post('/api/exchanges/connect')
 def exchange_connect():
-    if not _exchange_auth_ok(): return _exchange_auth_error()
-    d = request.get_json(silent=True) or {}
-    try:
-        result = exchange_service.save_credentials(
-            str(d.get('user_id', 'demo')), d.get('exchange'),
-            str(d.get('api_key', '')).strip(), str(d.get('secret', '')).strip(),
-            str(d.get('passphrase', '')).strip() or None)
-        return jsonify(result)
-    except Exception as exc:
-        return jsonify({'error': str(exc)[:180]}), 400
+    # Live wallet linking is intentionally locked in this release.
+    return jsonify({'error': 'اتصال کیف پول واقعی فعلاً قفل است؛ معاملات فقط مجازی هستند',
+                    'live_wallet_locked': True, 'mode': 'paper_only'}), 423
 
 
 @app.get('/api/exchanges/balance/<exchange_id>')
 def exchange_balance(exchange_id):
-    if not _exchange_auth_ok(): return _exchange_auth_error()
-    user = str(request.args.get('user_id', 'demo'))
-    try: return jsonify(exchange_service.account_balance(user, exchange_id))
-    except Exception as exc: return jsonify({'error': str(exc)[:180]}), 400
+    return jsonify({'error': 'اتصال کیف پول واقعی در این نسخه قفل است',
+                    'live_wallet_locked': True, 'mode': 'paper_only'}), 423
 
 
 @app.get('/api/auto/settings')

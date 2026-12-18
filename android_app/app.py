@@ -18,9 +18,17 @@ from kivy.graphics import Color, Line, RoundedRectangle
 
 API_BASE='https://whale-radar-ai.onrender.com'
 BG=(.018,.024,.038,1); PANEL=(.055,.075,.105,1); YELLOW=(1,.76,.08,1); GREEN=(.15,.78,.48,1); RED=(.95,.28,.30,1); WHITE=(.95,.97,1,1); MUTED=(.68,.73,.80,1)
-FONT_PATH=os.path.join(os.path.dirname(os.path.abspath(__file__)),'Vazirmatn-Regular.ttf'); FONT_NAME='NotoSansArabic'
-if os.path.exists(FONT_PATH):
-    LabelBase.register(name='NotoSansArabic',fn_regular=FONT_PATH); FONT_NAME='NotoSansArabic'
+# Load the bundled Persian font from the app directory (and a cwd fallback).
+FONT_NAME='Roboto'
+_FONT_DIR=os.path.dirname(os.path.abspath(__file__))
+_FONT_CANDIDATES=[
+    os.path.join(_FONT_DIR,'Vazirmatn-Regular.ttf'),
+    os.path.join(os.getcwd(),'Vazirmatn-Regular.ttf'),
+]
+FONT_PATH=next((p for p in _FONT_CANDIDATES if os.path.isfile(p)),None)
+if FONT_PATH:
+    LabelBase.register(name='WHALE_VAZIRMATN',fn_regular=FONT_PATH)
+    FONT_NAME='WHALE_VAZIRMATN'
 
 def fa(v):
     s=str(v)
@@ -64,7 +72,8 @@ class RadarApp(App):
         Window.clearcolor=BG
         self.busy=False;self.coins=[];self.filtered=[];self.page_size=30;self.visible_count=0;self.signal_map={};self.selected_coin=None
         self.buy_fee=.001;self.sell_fee=.001;self.wallet_data={};self.category='ALL';self.sort_key='market_cap'
-        self.root=BoxLayout(orientation='vertical',padding=[dp(9),dp(8),dp(9),dp(7)],spacing=dp(7))
+        # Keep the navigation bar permanently visible above Android's system navigation area.
+        self.root=BoxLayout(orientation='vertical',padding=[dp(9),dp(8),dp(9),dp(20)],spacing=dp(6))
         head=BoxLayout(size_hint_y=None,height=dp(58),spacing=dp(8),padding=[dp(5),dp(3)])
         brand=BoxLayout(orientation='vertical',spacing=0)
         brand.add_widget(Label(text='[b]WHALE RADAR [color=ffc51b]AI PRO[/color][/b]',markup=True,font_name=FONT_NAME,font_size=sp(18),color=WHITE,halign='center'))
@@ -77,9 +86,14 @@ class RadarApp(App):
         self.status=Label(text=fa(''),font_name=FONT_NAME,color=MUTED,font_size=sp(9),size_hint_y=None,height=dp(23),halign='right');self.root.add_widget(self.status)
         self.scroll=ScrollView(do_scroll_x=False,bar_width=dp(3),scroll_type=['bars','content'])
         self.items=GridLayout(cols=1,spacing=dp(8),size_hint_y=None,padding=[0,dp(3),0,dp(12)]);self.items.bind(minimum_height=self.items.setter('height'));self.scroll.add_widget(self.items);self.root.add_widget(self.scroll)
-        nav=BoxLayout(size_hint_y=None,height=dp(58),spacing=dp(5),padding=[dp(2),dp(3)])
-        for title,fn in [('کیف پول',self.load_wallet),('فرصت‌ها',self.load_coins),('تحلیل',self.open_selected_analysis),('تاریخچه',self.load_history),('تنظیمات',self.load_fee_settings)]:
-            btn=self.button(title,PANEL,YELLOW if title=='فرصت‌ها' else WHITE);btn.bind(on_press=fn);nav.add_widget(btn)
+        nav=BoxLayout(size_hint_y=None,height=dp(66),spacing=dp(4),padding=[dp(2),dp(5)])
+        nav_titles=[('کیف پول',self.load_wallet),('فرصت‌ها',self.load_coins),('تحلیل',self.open_selected_analysis),('تاریخچه',self.load_history),('تنظیمات',self.load_fee_settings)]
+        for title,fn in nav_titles:
+            btn=self.button(title,PANEL,YELLOW if title=='فرصت‌ها' else WHITE)
+            btn.font_size=sp(9)
+            btn.size_hint_x=1
+            btn.bind(on_press=fn)
+            nav.add_widget(btn)
         self.root.add_widget(nav)
         self.refresh_wallet_summary();self.load_coins();return self.root
 

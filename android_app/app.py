@@ -158,7 +158,9 @@ class RadarApp(App):
         if self.busy:return
         self.busy=True;self.set_status('در حال دریافت فهرست ارزها...');self.worker(self._coins_worker)
     def _coins_worker(self):
-        try:d=self.request('/api/coins');Clock.schedule_once(lambda dt:self.show_coins(d),0)
+        try:
+            self._load_exchange_rate()
+            d=self.request('/api/coins');Clock.schedule_once(lambda dt:self.show_coins(d),0)
         except Exception as e:Clock.schedule_once(lambda dt:self.finish_error('خطا در دریافت ارزها: '+str(e)[:120]),0)
     def show_coins(self,d):
         self.busy=False;self.coins=d.get('coins',[]);self.filtered=list(self.coins);self.market_line.text=fa(f'فهرست بازار | {len(self.coins)} دارایی قابل بررسی');self.render_page(True);self.set_status(f"{len(self.coins)} ارز دریافت شد؛ برای دسته‌بندی تحلیل بازار را اجرا کن.",GREEN)
@@ -330,17 +332,30 @@ class RadarApp(App):
 
     # Wallet and partial sales
     def refresh_wallet_summary(self,*_):self.worker(self._wallet_summary_worker)
+    def _load_exchange_rate(self):
+        global USD_TOMAN_RATE
+        settings=self.request('/api/settings/fees/demo')
+        rate=float(settings.get('usd_toman_rate') or 0)
+        if rate>0:
+            USD_TOMAN_RATE=rate
+            self.usd_toman_rate=rate
+        return rate
     def _wallet_summary_worker(self):
-        try:d=self.request('/api/wallet/demo');Clock.schedule_once(lambda dt:self.show_wallet_summary(d),0)
+        try:
+            self._load_exchange_rate()
+            d=self.request('/api/wallet/demo');Clock.schedule_once(lambda dt:self.show_wallet_summary(d),0)
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('خطای کیف پول: '+str(e)[:110],RED),0)
     def show_wallet_summary(self,d):
         self.wallet_data=d;self.buy_fee=float(d.get('buy_fee_rate',self.buy_fee));self.sell_fee=float(d.get('sell_fee_rate',self.sell_fee))
         global USD_TOMAN_RATE
-        USD_TOMAN_RATE=float(d.get('usd_toman_rate') or 0)
+        response_rate=float(d.get('usd_toman_rate') or 0)
+        if response_rate>0: USD_TOMAN_RATE=response_rate
         self.balance.text=fa(f"موجودی: {money(d.get('balance',0))}")
     def load_wallet(self,*_):self.worker(self._wallet_page_worker)
     def _wallet_page_worker(self):
-        try:d=self.request('/api/wallet/demo');Clock.schedule_once(lambda dt:self.show_wallet_page(d),0)
+        try:
+            self._load_exchange_rate()
+            d=self.request('/api/wallet/demo');Clock.schedule_once(lambda dt:self.show_wallet_page(d),0)
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('خطای کیف پول: '+str(e)[:110],RED),0)
     def show_wallet_page(self,d):
         self.wallet_data=d;self.buy_fee=float(d.get('buy_fee_rate',self.buy_fee));self.sell_fee=float(d.get('sell_fee_rate',self.sell_fee))
@@ -396,6 +411,9 @@ class RadarApp(App):
     def show_fee_settings(self,d):
         self.buy_fee=float(d.get('buy_fee_rate',self.buy_fee));self.sell_fee=float(d.get('sell_fee_rate',self.sell_fee))
         self.usd_toman_rate=float(d.get('usd_toman_rate') or 0)
+        if self.usd_toman_rate>0:
+            global USD_TOMAN_RATE
+            USD_TOMAN_RATE=self.usd_toman_rate
         self.items.clear_widgets();self.scroll.scroll_y=1;self.add_label('تنظیمات مستقل کارمزد معاملات',YELLOW,17)
         settings=self.card(padding=12)
         self.card_text(settings,'این بخش جدا از کیف پول است. مقدار هر کارمزد بین صفر تا ۵ درصد قابل تنظیم است.',MUTED,10)

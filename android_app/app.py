@@ -42,10 +42,21 @@ def fa(v):
     try: return get_display(arabic_reshaper.reshape(s), base_dir='R')
     except Exception: return s
 
+USD_TOMAN_RATE=0.0
+
 def money(v):
     try:
         n=float(v)
+        if USD_TOMAN_RATE>0:
+            return f"{n*USD_TOMAN_RATE:,.0f} تومان"
         return f"${n:,.6f}" if abs(n)<1 else f"${n:,.2f}"
+    except Exception: return '—'
+
+def signed_money(v):
+    try:
+        n=float(v)
+        if USD_TOMAN_RATE>0: return f"{n*USD_TOMAN_RATE:+,.0f} تومان"
+        return f"${n:+,.2f}"
     except Exception: return '—'
 
 def field(hint,value=''):
@@ -303,8 +314,8 @@ class RadarApp(App):
 
         self.card_text(self.items,'خرید و فروش آزمایشی',YELLOW,12,True,height=28)
         trade=self.card(height=150,padding=10)
-        self.card_text(trade,'مبلغ خرید (USDT)',MUTED,10,height=22)
-        self.amount_input=field('مثلاً 100','100');trade.add_widget(self.amount_input)
+        self.card_text(trade,'مبلغ خرید (تومان)',MUTED,10,height=22)
+        self.amount_input=field('مثلاً ۵۰۰۰۰۰۰ تومان','5000000');trade.add_widget(self.amount_input)
         actions=BoxLayout(size_hint_y=None,height=dp(44),spacing=dp(7))
         buy=self.button('خرید آزمایشی',GREEN,(.02,.04,.03,1));buy.bind(on_press=lambda *_:self.paper_buy(x['symbol']))
         sell=self.button('فروش دارایی',RED,WHITE);sell.bind(on_press=lambda *_:self.load_wallet())
@@ -324,16 +335,20 @@ class RadarApp(App):
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('خطای کیف پول: '+str(e)[:110],RED),0)
     def show_wallet_summary(self,d):
         self.wallet_data=d;self.buy_fee=float(d.get('buy_fee_rate',self.buy_fee));self.sell_fee=float(d.get('sell_fee_rate',self.sell_fee))
-        self.balance.text=fa(f"موجودی: {float(d.get('balance',0)):,.2f} USDT")
+        global USD_TOMAN_RATE
+        USD_TOMAN_RATE=float(d.get('usd_toman_rate') or 0)
+        self.balance.text=fa(f"موجودی: {money(d.get('balance',0))}")
     def load_wallet(self,*_):self.worker(self._wallet_page_worker)
     def _wallet_page_worker(self):
         try:d=self.request('/api/wallet/demo');Clock.schedule_once(lambda dt:self.show_wallet_page(d),0)
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('خطای کیف پول: '+str(e)[:110],RED),0)
     def show_wallet_page(self,d):
         self.wallet_data=d;self.buy_fee=float(d.get('buy_fee_rate',self.buy_fee));self.sell_fee=float(d.get('sell_fee_rate',self.sell_fee))
-        self.balance.text=fa(f"موجودی: {float(d.get('balance',0)):,.2f} USDT")
+        global USD_TOMAN_RATE
+        USD_TOMAN_RATE=float(d.get('usd_toman_rate') or 0)
+        self.balance.text=fa(f"موجودی: {money(d.get('balance',0))}")
         self.items.clear_widgets();self.scroll.scroll_y=1;self.add_label('کیف پول آزمایشی',YELLOW,17)
-        self.add_label(f"موجودی قابل استفاده: {money(d.get('balance'))} USDT",GREEN,13)
+        self.add_label(f"موجودی قابل استفاده: {money(d.get('balance'))}",GREEN,13)
         positions=d.get('open_positions',[])
         if not positions:self.add_label('هنوز دارایی بازی ثبت نشده است.',MUTED,11)
         coinmap={x.get('symbol','').upper():x for x in self.coins}
@@ -345,7 +360,10 @@ class RadarApp(App):
             row.add_widget(Label(text=fa(f"{coin.get('name',sym)} ({sym})"),font_name=FONT_NAME,color=WHITE,font_size=sp(11),halign='right'))
             position_card.add_widget(row)
             qty=float(pos.get('remaining_qty') or pos.get('qty') or 0);pnl=pos.get('unrealized_pnl');pc=GREEN if (pnl or 0)>=0 else RED
-            self.card_text(position_card,f"موجودی: {qty:.10g} | خرید: {money(pos.get('entry'))}\nقیمت فعلی: {money(pos.get('current_price'))} | ارزش: {money(pos.get('market_value'))}\nسود/زیان باز: {money(pnl)}",pc,10)
+            try: pnl_pct=(float(pnl)/(qty*float(pos.get('entry') or 0)))*100 if qty and pos.get('entry') else 0.0
+            except Exception: pnl_pct=0.0
+            pnl_text=signed_money(pnl)
+            self.card_text(position_card,f"موجودی: {qty:.10g} | قیمت خرید: {money(pos.get('entry'))}\nقیمت فعلی: {money(pos.get('current_price'))} | ارزش فعلی: {money(pos.get('market_value'))}\nسود/زیان: {pnl_text} ({pnl_pct:+.2f}٪) - پیش از کارمزد فروش",pc,10)
             inp=field('مقدار ارز برای فروش',str(qty));position_card.add_widget(inp)
             self.card_text(position_card,'انتخاب سریع درصد فروش',MUTED,9)
             pctrow=BoxLayout(size_hint_y=None,height=34,spacing=dp(4))
@@ -367,7 +385,7 @@ class RadarApp(App):
         try:r=self.request('/api/paper/sell','POST',{'user_id':'demo','position_id':pid,'quantity':qty,'fee_rate':fr});Clock.schedule_once(lambda dt:self.sell_done(r),0)
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('فروش انجام نشد: '+str(e)[:130],RED),0)
     def sell_done(self,r):
-        self.set_status(f"فروش ثبت شد | فروخته‌شده: {r.get('quantity_sold')} | باقی‌مانده: {r.get('remaining_quantity')} | کارمزد: {money(r.get('fee'))}",GREEN);self.load_wallet()
+        self.set_status(f"فروش ثبت شد | فروخته‌شده: {r.get('quantity_sold')} | باقی‌مانده: {r.get('remaining_quantity')} | کارمزد: {money(r.get('fee'))} | سود/زیان: {signed_money(r.get('pnl'))}",GREEN);self.load_wallet()
 
     # Independent fee settings menu, not embedded in wallet
     def load_fee_settings(self,*_):
@@ -377,14 +395,33 @@ class RadarApp(App):
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('خطای تنظیمات کارمزد: '+str(e)[:100],RED),0)
     def show_fee_settings(self,d):
         self.buy_fee=float(d.get('buy_fee_rate',self.buy_fee));self.sell_fee=float(d.get('sell_fee_rate',self.sell_fee))
+        self.usd_toman_rate=float(d.get('usd_toman_rate') or 0)
         self.items.clear_widgets();self.scroll.scroll_y=1;self.add_label('تنظیمات مستقل کارمزد معاملات',YELLOW,17)
         settings=self.card(padding=12)
         self.card_text(settings,'این بخش جدا از کیف پول است. مقدار هر کارمزد بین صفر تا ۵ درصد قابل تنظیم است.',MUTED,10)
+        self.card_text(settings,'نرخ تبدیل هر دلار به تومان (دستی و قابل به‌روزرسانی)',YELLOW,11)
+        self.fx_rate_input=field('مثلاً نرخ روز بازار به تومان',str(getattr(self,'usd_toman_rate',0) or ''))
+        settings.add_widget(self.fx_rate_input)
+        self.add_button('ذخیره نرخ تبدیل تومان',YELLOW,(.04,.04,.04,1),40).bind(on_press=self.save_fx_rate)
         self.card_text(settings,'کارمزد خرید (%)',YELLOW,11);self.buy_fee_input=field('مثلاً 0.1',f'{self.buy_fee*100:g}');settings.add_widget(self.buy_fee_input)
         self.card_text(settings,'کارمزد فروش (%)',YELLOW,11);self.sell_fee_input=field('مثلاً 0.1',f'{self.sell_fee*100:g}');settings.add_widget(self.sell_fee_input)
         self.add_button('ذخیره تنظیمات کارمزد',YELLOW,(.04,.04,.04,1),43).bind(on_press=self.save_fee_settings)
         self.add_button('بازگشت به کیف پول',PANEL,WHITE,38).bind(on_press=self.load_wallet)
         self.add_button('بازگشت به فهرست ارزها',PANEL,WHITE,38).bind(on_press=self.load_coins)
+    def save_fx_rate(self,*_):
+        try: rate=float(self.fx_rate_input.text.strip().replace(',','').replace('،',''))
+        except Exception: self.set_status('نرخ تبدیل معتبر نیست.',RED);return
+        if not 1000<=rate<=10000000: self.set_status('نرخ دلار باید بین ۱٬۰۰۰ تا ۱۰٬۰۰۰٬۰۰۰ تومان باشد.',RED);return
+        self.set_status('در حال ذخیره نرخ تبدیل...');self.worker(self._save_fx_worker,rate)
+    def _save_fx_worker(self,rate):
+        try:d=self.request('/api/settings/fx/demo','POST',{'usd_toman_rate':rate});Clock.schedule_once(lambda dt:self.fx_saved(d),0)
+        except Exception as e:Clock.schedule_once(lambda dt:self.set_status('ذخیره نرخ تبدیل ناموفق: '+str(e)[:120],RED),0)
+    def fx_saved(self,d):
+        global USD_TOMAN_RATE
+        USD_TOMAN_RATE=float(d['usd_toman_rate']);self.usd_toman_rate=USD_TOMAN_RATE
+        self.set_status('نرخ تبدیل ذخیره شد؛ قیمت‌ها و کیف پول با تومان نمایش داده می‌شوند.',GREEN)
+        self.load_wallet()
+
     def save_fee_settings(self,*_):
         try:
             bf=float(self.buy_fee_input.text.strip().replace(',','.'))/100;sf=float(self.sell_fee_input.text.strip().replace(',','.'))/100
@@ -402,11 +439,14 @@ class RadarApp(App):
         try:amount=float(self.amount_input.text.strip().replace(',','').replace('،','.'))
         except Exception:self.set_status('مبلغ خرید معتبر نیست.',RED);return
         if amount<=0:self.set_status('مبلغ خرید باید بیشتر از صفر باشد.',RED);return
+        if USD_TOMAN_RATE<=0:
+            self.set_status('ابتدا نرخ دلار به تومان را در تنظیمات وارد و ذخیره کن.',RED);return
+        amount_usd=amount/USD_TOMAN_RATE
         available=float(self.wallet_data.get('balance',0)) if getattr(self,'wallet_data',None) else 0
-        total=amount*(1+self.buy_fee)
+        total=amount_usd*(1+self.buy_fee)
         if available and total>available+1e-9:
-            self.set_status(f'موجودی کافی نیست؛ با کارمزد، حداکثر مبلغ خرید حدود {available/(1+self.buy_fee):.2f} USDT است.',RED);return
-        self.set_status('در حال ثبت خرید آزمایشی...');self.worker(self._buy_worker,symbol,amount,self.buy_fee)
+            self.set_status(f'موجودی کافی نیست؛ حداکثر مبلغ خرید با کارمزد حدود {money(available/(1+self.buy_fee))} است.',RED);return
+        self.set_status('در حال ثبت خرید آزمایشی...');self.worker(self._buy_worker,symbol,amount_usd,self.buy_fee)
     def _buy_worker(self,symbol,amount,fr):
         try:r=self.request('/api/paper/buy','POST',{'user_id':'demo','symbol':symbol,'quote_amount':amount,'fee_rate':fr});Clock.schedule_once(lambda dt:self.buy_done(r),0)
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('خرید انجام نشد: '+str(e)[:130],RED),0)

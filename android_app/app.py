@@ -65,7 +65,7 @@ class CandleChart(Widget):
             for i in range(1,5):
                 y=self.y+self.height*i/5; Line(points=[self.x,y,self.right,y],width=dp(.55))
             for i,c in enumerate(data):
-                o,h,l,cl=[float(v) for v in c[:4]]; x=self.x+pad+(i+.5)*step
+                o,h,l,cl=[float(v) for v in c[1:5]]; x=self.x+pad+(i+.5)*step
                 if cl>=o: Color(.15,.78,.48,1)
                 else: Color(.95,.28,.30,1)
                 Line(points=[x,yy(l),x,yy(h)],width=dp(1.1))

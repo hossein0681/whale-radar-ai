@@ -280,28 +280,159 @@ def paper_sell():
 
 SCAN_CACHE={'at':0,'signals':[]}
 SCAN_LOCK=threading.Lock()
+NEWS_CACHE={'at':0,'items':[]}
+NEWS_LOCK=threading.Lock()
+BINANCE_DATA_BASE='https://data-api.binance.vision/api/v3'
+
+
+def _scan_ema(values, period):
+    if not values: return []
+    alpha=2.0/(period+1.0); out=[float(values[0])]
+    for value in values[1:]: out.append(alpha*float(value)+(1-alpha)*out[-1])
+    return out
+
+
+def _scan_rsi(values, period=14):
+    if len(values)<=period: return 50.0
+    changes=[float(b)-float(a) for a,b in zip(values[-period-1:-1],values[-period:])]
+    gains=[max(x,0.0) for x in changes]; losses=[max(-x,0.0) for x in changes]
+    avg_gain=sum(gains)/period; avg_loss=sum(losses)/period
+    if avg_loss==0: return 100.0 if avg_gain else 50.0
+    return 100.0-(100.0/(1.0+avg_gain/avg_loss))
+
+
+def _get_scan_news():
+    with NEWS_LOCK:
+        if NEWS_CACHE['items'] and time.time()-NEWS_CACHE['at']<600:
+            return NEWS_CACHE['items']
+        try:
+            response=requests.get('https://min-api.cryptocompare.com/data/v2/news/',params={'lang':'EN'},timeout=12,
+                                  headers={'User-Agent':'WHALE-RADAR-AI/3.1'})
+            response.raise_for_status()
+            payload=response.json()
+            items=payload.get('Data') or []
+            clean=[]
+            for item in items[:100]:
+                clean.append({'title':str(item.get('title') or ''),'body':str(item.get('body') or '')[:900],
+                              'categories':str(item.get('categories') or ''),'published_on':int(item.get('published_on') or 0),
+                              'source':str((item.get('source_info') or {}).get('name') or item.get('source') or '')})
+            NEWS_CACHE.update(at=time.time(),items=clean)
+        except Exception:
+            # Keep the last successful news snapshot if the provider is temporarily unavailable.
+            pass
+        return NEWS_CACHE['items']
+
+
+def _scan_news_sentiment(row, news_items):
+    symbol=str(row.get('symbol') or '').upper()
+    name=str(row.get('name') or '').lower()
+    positive=('surge','rally','adoption','approved','approval','partnership','launch','integration','inflow','bullish','breakout','upgrade','record high','etf','محبوب')
+    negative=('hack','exploit','lawsuit','ban','investigation','outflow','bearish','crash','delist','liquidation','sec sues','breach','fraud','downgrade')
+    matched=[]
+    pos=neg=0.0
+    now_ts=time.time()
+    for item in news_items:
+        title=item.get('title',''); body=item.get('body',''); cats=item.get('categories','')
+        hay=(title+' '+body+' '+cats).lower()
+        symbol_match=bool(symbol and ((' '+symbol.lower()+' ') in (' '+hay+' ')))
+        name_match=bool(name and len(name)>3 and name in hay)
+        if not (symbol_match or name_match): continue
+        age=max(0,now_ts-float(item.get('published_on') or now_ts))
+        freshness=1.0 if age<86400 else 0.65 if age<3*86400 else 0.35
+        p=sum(1 for word in positive if word in hay)
+        n=sum(1 for word in negative if word in hay)
+        pos+=p*freshness; neg+=n*freshness
+        if len(matched)<3: matched.append(title[:150])
+    total=pos+neg
+    score=50.0 if total==0 else max(0.0,min(100.0,50.0+50.0*(pos-neg)/(total+1.0)))
+    return round(score,1),matched
+
+
+def _analyze_scan_coin(row, news_items):
+    symbol=str(row.get('symbol') or '').upper()+'USDT'
+    url=BINANCE_DATA_BASE+'/klines'
+    response=requests.get(url,params={'symbol':symbol,'interval':'1h','limit':100},timeout=18,
+                          headers={'User-Agent':'WHALE-RADAR-AI/3.1'})
+    response.raise_for_status()
+    candles=response.json()
+    if not isinstance(candles,list) or len(candles)<55:
+        raise ValueError('داده کندل کافی نیست')
+    closes=[float(c[4]) for c in candles]
+    volumes=[float(c[5]) for c in candles]
+    price=closes[-1]; ema20=_scan_ema(closes,20)[-1]; ema50=_scan_ema(closes,50)[-1]
+    ema12=_scan_ema(closes,12); ema26=_scan_ema(closes,26)
+    macd_line=[a-b for a,b in zip(ema12,ema26)]
+    signal_line=_scan_ema(macd_line,9)
+    macd=macd_line[-1]; macd_hist=macd-signal_line[-1]
+    rsi=_scan_rsi(closes,14)
+    momentum=(closes[-1]/closes[-25]-1.0)*100.0 if closes[-25] else 0.0
+    avg_volume=sum(volumes[-21:-1])/max(1,len(volumes[-21:-1]))
+    volume_ratio=volumes[-1]/avg_volume if avg_volume>0 else 1.0
+    technical=50.0
+    if price>ema20>ema50: technical+=20
+    elif price<ema20<ema50: technical-=20
+    elif price>ema20: technical+=8
+    elif price<ema20: technical-=8
+    if rsi<30: technical+=12
+    elif rsi<45: technical+=5
+    elif rsi>75: technical-=12
+    elif rsi>65: technical-=5
+    technical+=10 if macd_hist>0 else -10
+    if momentum>1.5: technical+=8
+    elif momentum<-1.5: technical-=8
+    if volume_ratio>1.5 and momentum>0: technical+=7
+    elif volume_ratio>1.5 and momentum<0: technical-=7
+    technical=max(0.0,min(100.0,technical))
+    news_score,headlines=_scan_news_sentiment(row,news_items)
+    try: day_change=float(row.get('change_24h') or 0)
+    except (TypeError,ValueError): day_change=0.0
+    market_score=max(0.0,min(100.0,50.0+day_change*3.0))
+    overall=max(0.0,min(100.0,technical*0.65+news_score*0.20+market_score*0.15))
+    growth=int(round(overall)); decline=100-growth
+    signal='BUY' if growth>=65 else 'SELL' if growth<=35 else 'WAIT'
+    signal_fa={'BUY':'فرصت صعود','SELL':'ریسک ریزش','WAIT':'نیازمند تأیید'}[signal]
+    reasons=[]
+    reasons.append('روند EMA20/EMA50 صعودی است' if price>ema20>ema50 else 'روند EMA20/EMA50 نزولی است' if price<ema20<ema50 else 'روند میانگین‌های متحرک هنوز هم‌جهت نیست')
+    reasons.append(f'RSI برابر {rsi:.1f}')
+    reasons.append('MACD مثبت' if macd_hist>0 else 'MACD منفی')
+    reasons.append(f'قدرت حجم {volume_ratio:.2f} برابر میانگین')
+    reasons.append('احساس اخبار مثبت‌تر است' if news_score>55 else 'احساس اخبار منفی‌تر است' if news_score<45 else 'اخبار مرتبط خنثی یا ناکافی است')
+    return {'symbol':symbol,'name':row.get('name'),'image':row.get('image'),'price':price,
+            'change_24h':day_change,'market_cap':row.get('market_cap'),'volume_24h':row.get('volume_24h'),
+            'score':growth,'growth_probability':growth,'decline_probability':decline,'signal':signal,'signal_fa':signal_fa,
+            'technical_score':round(technical,1),'news_score':news_score,'rsi':round(rsi,1),
+            'ema20':ema20,'ema50':ema50,'macd_histogram':macd_hist,'momentum_24h':round(momentum,2),
+            'volume_ratio':round(volume_ratio,2),'news_headlines':headlines,
+            'reason':'؛ '.join(reasons),'method':'technical_news_sentiment_v1','timeframe':'1h','news_source':'CryptoCompare'}
+
 
 @app.get('/api/scan')
 def scan_market():
-    # A lightweight first-pass screen based on the single market-list response.
-    # Detailed EMA/RSI/MACD analysis is still fetched only when a coin is opened.
-    try:
-        rows=refresh_coin_list()
-        results=[]
-        for row in rows:
-            try: change=float(row.get('change_24h') or 0)
-            except (TypeError,ValueError): change=0.0
-            if change >= 3.0:
-                signal='BUY'; label='賮乇氐鬲 禺乇蹖丿'; reason=f'睾乇亘丕賱 丕賵賱蹖賴: 乇卮丿 鄄鄞爻丕毓鬲賴 {change:.2f}侏貨 亘乇丕蹖 鬲兀蹖蹖丿貙 鬲丨賱蹖賱 丕賳丿蹖讴丕鬲賵乇賴丕 乇丕 亘丕夭 讴賳蹖丿.'
-            elif change <= -3.0:
-                signal='SELL'; label='賮乇氐鬲 賮乇賵卮'; reason=f'睾乇亘丕賱 丕賵賱蹖賴: 丕賮鬲 鄄鄞爻丕毓鬲賴 {change:.2f}侏貨 亘乇丕蹖 鬲兀蹖蹖丿貙 鬲丨賱蹖賱 丕賳丿蹖讴丕鬲賵乇賴丕 乇丕 亘丕夭 讴賳蹖丿.'
-            else:
-                signal='WAIT'; label='賲賳鬲馗乇 亘賲丕賳'; reason=f'睾乇亘丕賱 丕賵賱蹖賴: 鬲睾蹖蹖乇 鄄鄞爻丕毓鬲賴 {change:+.2f}侏貨 丨乇讴鬲 讴丕賮蹖 亘乇丕蹖 丿爻鬲賴鈥屫ㄙ嗀� 禺乇蹖丿/賮乇賵卮 丿蹖丿賴 賳賲蹖鈥屫促堌�.'
-            results.append({'symbol':row['symbol']+'USDT','name':row['name'],'image':row['image'],'price':row['price'],'change_24h':row['change_24h'],'market_cap':row['market_cap'],'volume_24h':row['volume_24h'],'signal':signal,'signal_fa':label,'score':None,'reason':reason,'method':'24h_market_screen'})
-        SCAN_CACHE.update(at=time.time(),signals=results)
-        return jsonify({'signals':results,'cached':False,'method':'24h_market_screen','updated_at':now()})
-    except Exception as e:
-        return jsonify({'error':str(e)[:160]}),503
+    # Cached, multi-factor scan. Up to 200 liquid market-cap-ranked assets are screened.
+    with SCAN_LOCK:
+        if SCAN_CACHE['signals'] and time.time()-SCAN_CACHE['at']<600:
+            return jsonify({'signals':SCAN_CACHE['signals'],'count':len(SCAN_CACHE['signals']),
+                            'cached':True,'method':'technical_news_sentiment_v1','updated_at':now()})
+        try:
+            rows=refresh_coin_list()
+            news_items=_get_scan_news()
+            results=[]; errors=[]
+            candidates=rows[:200]
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                futures={pool.submit(_analyze_scan_coin,row,news_items):row for row in candidates}
+                for future in as_completed(futures):
+                    row=futures[future]
+                    try: results.append(future.result())
+                    except Exception as exc: errors.append({'symbol':str(row.get('symbol','')).upper(),'error':str(exc)[:100]})
+            results.sort(key=lambda x:(x['growth_probability'],float(x.get('volume_24h') or 0)),reverse=True)
+            for index,item in enumerate(results,1): item['rank']=index
+            SCAN_CACHE.update(at=time.time(),signals=results)
+            return jsonify({'signals':results,'count':len(results),'requested':len(candidates),
+                            'errors':len(errors),'error_samples':errors[:8],'cached':False,
+                            'method':'technical_news_sentiment_v1','updated_at':now(),
+                            'note':'درصدها برآورد امتیازی‌اند و احتمال آماری تضمین‌شده نیستند.'})
+        except Exception as e:
+            return jsonify({'error':str(e)[:160]}),503
 
 @app.get('/api/trades/<user_id>')
 def trade_history(user_id):

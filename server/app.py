@@ -28,6 +28,7 @@ def init():
         c.execute('''CREATE TABLE IF NOT EXISTS positions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT,symbol TEXT,qty REAL,entry REAL,status TEXT,created TEXT)''')
         c.execute('''CREATE TABLE IF NOT EXISTS trades(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT,symbol TEXT,side TEXT,qty REAL,price REAL,fee REAL,pnl REAL,created TEXT)''')
         c.execute('''CREATE TABLE IF NOT EXISTS fee_settings(user_id TEXT PRIMARY KEY,buy_fee REAL NOT NULL,sell_fee REAL NOT NULL,updated TEXT)''')
+        c.execute('''CREATE TABLE IF NOT EXISTS fx_settings(user_id TEXT PRIMARY KEY,usd_toman REAL NOT NULL,updated TEXT)''')
         columns=[r['name'] for r in c.execute("PRAGMA table_info(positions)").fetchall()]
         if 'remaining_qty' not in columns:
             c.execute("ALTER TABLE positions ADD COLUMN remaining_qty REAL")
@@ -100,19 +101,19 @@ def analyze(symbol, days=1):
     score += 10 if macd>0 else -10
     score=max(0,min(100,score)); signal='BUY' if score>=70 else 'SELL' if score<=30 else 'WAIT'
     factors=[]
-    factors.append(('賯蹖賲鬲 亘丕賱丕鬲乇 丕夭 EMA20 丕爻鬲' if price>e20 else '賯蹖賲鬲 倬丕蹖蹖賳鈥屫� 丕夭 EMA20 丕爻鬲', price>e20))
-    factors.append(('EMA20 亘丕賱丕鬲乇 丕夭 EMA50 丕爻鬲' if e20>e50 else 'EMA20 倬丕蹖蹖賳鈥屫� 丕夭 EMA50 丕爻鬲', e20>e50))
-    if rsi < 35: factors.append((f'RSI 亘乇丕亘乇 {rsi:.1f} 賵 丿乇 賲丨丿賵丿賴 丕卮亘丕毓 賮乇賵卮 丕爻鬲', True))
-    elif rsi > 70: factors.append((f'RSI 亘乇丕亘乇 {rsi:.1f} 賵 丿乇 賲丨丿賵丿賴 丕卮亘丕毓 禺乇蹖丿 丕爻鬲', False))
-    else: factors.append((f'RSI 亘乇丕亘乇 {rsi:.1f} 賵 丿乇 賲丨丿賵丿賴 賲蹖丕賳蹖 丕爻鬲', 45 <= rsi <= 65))
-    factors.append(('MACD 賲孬亘鬲 丕爻鬲 賵 賲賵賲賳鬲賵賲 氐毓賵丿蹖 乇丕 賳卮丕賳 賲蹖鈥屫囏�' if macd>0 else 'MACD 賲賳賮蹖 丕爻鬲 賵 賲賵賲賳鬲賵賲 賳夭賵賱蹖 乇丕 賳卮丕賳 賲蹖鈥屫囏�', macd>0))
+    factors.append((('قیمت بالاتر از EMA20 است' if price>e20 else 'قیمت پایین‌تر از EMA20 است'), price>e20))
+    factors.append((('EMA20 بالاتر از EMA50 است' if e20>e50 else 'EMA20 پایین‌تر از EMA50 است'), e20>e50))
+    if rsi < 35: factors.append((f'شاخص RSI برابر {rsi:.1f} است و به محدوده اشباع فروش رسیده', True))
+    elif rsi > 70: factors.append((f'شاخص RSI برابر {rsi:.1f} است و به محدوده اشباع خرید رسیده', False))
+    else: factors.append((f'شاخص RSI برابر {rsi:.1f} است و در محدوده میانی قرار دارد', 45 <= rsi <= 65))
+    factors.append((('MACD مثبت است و مومنتوم صعودی را نشان می‌دهد' if macd>0 else 'MACD منفی است و مومنتوم نزولی را نشان می‌دهد'), macd>0))
     positives=[t for t,ok in factors if ok]; negatives=[t for t,ok in factors if not ok]
     if signal=='BUY':
-        reason='丿賱丕蹖賱 賮乇氐鬲 禺乇蹖丿: '+'貨 '.join(positives)+'.'
+        reason='دلایل فرصت خرید: '+'؛ '.join(positives)+'.'
     elif signal=='SELL':
-        reason='丿賱丕蹖賱 賮卮丕乇 賮乇賵卮: '+'貨 '.join(negatives)+'.'
+        reason='دلایل فشار فروش: '+'؛ '.join(negatives)+'.'
     else:
-        reason='賴賳賵夭 鬲兀蹖蹖丿 讴丕賮蹖 賵噩賵丿 賳丿丕乇丿. 賳卮丕賳賴鈥屬囏й� 賲孬亘鬲: '+'貨 '.join(positives[:2])+' | 賳卮丕賳賴鈥屬囏й� 賲賳賮蹖: '+'貨 '.join(negatives[:2])+'.'
+        reason='هنوز تأیید کافی وجود ندارد. نشانه‌های مثبت: '+'؛ '.join(positives[:2])+' | نشانه‌های منفی: '+'؛ '.join(negatives[:2])+'.'
     return {'symbol':symbol,'price':price,'rsi':round(rsi,2),'ema20':round(e20,8),'ema50':round(e50,8),'macd':round(macd,8),'score':score,'signal':signal,'signal_fa':{'BUY':'賮乇氐鬲 禺乇蹖丿','SELL':'賮乇氐鬲 賮乇賵卮','WAIT':'賲賳鬲馗乇 亘賲丕賳'}[signal],'reason':reason,'factors':[{'text':t,'positive':ok} for t,ok in factors],'data_source':'CoinGecko','timeframe':'賳賲賵賳賴鈥屬囏й� 賯蹖賲鬲 蹖讴鈥屫辟堌操囏� 賳賴 讴賳丿賱 OHLC','prices':closes,'ema20_series':e20s,'ema50_series':e50s,'candles':candles,'timeframe_days':days}
 
 def fee_rate(data, key, default):
@@ -125,6 +126,27 @@ def get_fees(user):
     with db() as c:
         r=c.execute('SELECT buy_fee,sell_fee FROM fee_settings WHERE user_id=?',(user,)).fetchone()
     return {'buy_fee_rate':float(r['buy_fee']) if r else DEFAULT_BUY_FEE,'sell_fee_rate':float(r['sell_fee']) if r else DEFAULT_SELL_FEE}
+
+def get_fx(user):
+    with db() as c:
+        r=c.execute('SELECT usd_toman FROM fx_settings WHERE user_id=?',(user,)).fetchone()
+    try: default=float(os.environ.get('USD_TOMAN_RATE','0'))
+    except ValueError: default=0
+    return {'usd_toman_rate':float(r['usd_toman']) if r else default}
+
+@app.get('/api/settings/fx/<user_id>')
+def read_fx_settings(user_id):
+    return jsonify(get_fx(user_id))
+
+@app.post('/api/settings/fx/<user_id>')
+def write_fx_settings(user_id):
+    d=request.get_json(silent=True) or {}
+    try: rate=float(d.get('usd_toman_rate',0))
+    except (TypeError,ValueError): return jsonify({'error':'نرخ دلار معتبر نیست'}),400
+    if not 1000 <= rate <= 10000000: return jsonify({'error':'نرخ باید بین ۱٬۰۰۰ تا ۱۰٬۰۰۰٬۰۰۰ تومان باشد'}),400
+    with db() as c:
+        c.execute('INSERT INTO fx_settings(user_id,usd_toman,updated) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET usd_toman=excluded.usd_toman,updated=excluded.updated',(user_id,rate,now()))
+    return jsonify({'ok':True,'usd_toman_rate':rate})
 
 @app.get('/api/settings/fees/<user_id>')
 def read_fee_settings(user_id):
@@ -180,7 +202,7 @@ def get_wallet(user_id):
             p.update(current_price=price,market_value=gross,unrealized_pnl=gross-p['qty']*p['entry'])
         except Exception: p.update(current_price=None,market_value=None,unrealized_pnl=None)
         enriched.append(p)
-    return jsonify({**w,'open_positions':enriched,**get_fees(user_id)})
+    return jsonify({**w,'open_positions':enriched,**get_fees(user_id),**get_fx(user_id)})
 
 @app.get('/api/wallet/demo')
 def demo_wallet(): return get_wallet('demo')

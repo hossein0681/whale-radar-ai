@@ -468,39 +468,19 @@ class RadarApp(App):
     # Secure multi-exchange connection and auto-trading controls.
     def load_exchange_settings(self,*_):
         self.items.clear_widgets();self.scroll.scroll_y=1
-        self.add_label('اتصال امن چندصرافی',YELLOW,17)
-        self.card_text(self.items,'کلیدهای صرافی فقط به سرور ارسال و آنجا رمزنگاری می‌شوند؛ هرگز کلید برداشت وجه را فعال نکن.',MUTED,10)
-        self.card_text(self.items,'رمز دسترسی سرور',YELLOW,10)
-        self.exchange_token_input=field('توکن اتصال امن سرور را وارد کن');self.exchange_token_input.password=True;self.items.add_widget(self.exchange_token_input)
-        self.card_text(self.items,'انتخاب صرافی',YELLOW,10)
-        self.exchange_spinner=Spinner(text=getattr(self,'exchange_id','binance'),values=('binance','bybit','okx','kucoin','kraken','gateio','mexc','bitget','coinex','cryptocom'),size_hint_y=None,height=dp(42),background_color=PANEL,color=WHITE)
-        self.items.add_widget(self.exchange_spinner)
-        for title,attr,hint,secret in [('API Key','exchange_key_input','کلید API',True),('API Secret','exchange_secret_input','کلید محرمانه API',True),('Passphrase (در صورت نیاز)','exchange_phrase_input','فقط برای صرافی‌هایی که نیاز دارند',True)]:
-            self.card_text(self.items,title,YELLOW,10)
-            w=field(hint);w.password=secret;setattr(self,attr,w);self.items.add_widget(w)
-        self.add_button('اتصال و بررسی دسترسی صرافی',YELLOW,(.04,.04,.04,1),42).bind(on_press=self.connect_exchange)
-        self.add_label('تنظیمات معامله‌گر خودکار',YELLOW,15)
-        self.card_text(self.items,'حالت پیش‌فرض آزمایشی است. ارسال سفارش واقعی تا فعال‌سازی امن سمت سرور قفل می‌ماند.',MUTED,10)
+        self.add_label('مدیریت معاملات و اتصال کیف پول',YELLOW,17)
+        self.card_text(self.items,'معاملات دستی مجازی فعال است. معاملات خودکار با موتور سرور اجرا می‌شود و وضعیت آن از همین بخش کنترل خواهد شد.',MUTED,10)
+        self.add_label('کیف پول واقعی',YELLOW,15)
+        self.card_text(self.items,'اتصال کیف پول واقعی فعلاً قفل است. هیچ API Key یا Secret دریافت یا ذخیره نمی‌شود و هیچ سفارش واقعی ارسال نخواهد شد.',RED,10)
+        self.add_button('🔒 اتصال کیف پول واقعی — فعلاً غیرفعال',PANEL,MUTED,42)
+        self.add_label('تنظیمات معاملات خودکار مجازی',YELLOW,15)
+        self.card_text(self.items,'سرمایه این بخش از کیف پول مجازی ۱۰۰ میلیون تومانی تأمین می‌شود.',GREEN,10)
         self.card_text(self.items,'مبلغ هر معامله (USDT)',YELLOW,10);self.auto_size_input=field('مثلاً 10','10');self.items.add_widget(self.auto_size_input)
         self.card_text(self.items,'حد ضرر درصدی',YELLOW,10);self.auto_stop_input=field('مثلاً 2','2');self.items.add_widget(self.auto_stop_input)
         self.card_text(self.items,'حد سود درصدی',YELLOW,10);self.auto_take_input=field('مثلاً 4','4');self.items.add_widget(self.auto_take_input)
-        self.add_button('ذخیره تنظیمات ربات (فعلاً آزمایشی)',GREEN,(.02,.04,.03,1),42).bind(on_press=self.save_auto_settings)
+        self.add_button('ذخیره تنظیمات ربات آزمایشی',GREEN,(.02,.04,.03,1),42).bind(on_press=self.save_auto_settings)
         self.add_button('تنظیمات کارمزد',PANEL,WHITE,38).bind(on_press=self.load_fee_settings)
         self.add_button('بازگشت به بازار',PANEL,WHITE,38).bind(on_press=self.load_coins)
-
-    def connect_exchange(self,*_):
-        token=self.exchange_token_input.text.strip();key=self.exchange_key_input.text.strip();secret=self.exchange_secret_input.text.strip();phrase=self.exchange_phrase_input.text.strip()
-        if not token or not key or not secret:
-            self.set_status('توکن سرور، API Key و Secret را وارد کن.',RED);return
-        self.exchange_access_token=token;self.exchange_id=self.exchange_spinner.text
-        payload={'user_id':'demo','exchange':self.exchange_id,'api_key':key,'secret':secret,'passphrase':phrase}
-        self.set_status('در حال اعتبارسنجی اتصال امن صرافی...')
-        self.worker(self._connect_exchange_worker,payload)
-    def _connect_exchange_worker(self,payload):
-        try:
-            d=self.request('/api/exchanges/connect','POST',payload)
-            Clock.schedule_once(lambda dt:self.set_status('اتصال '+d.get('exchange','')+' با موفقیت بررسی شد.',GREEN),0)
-        except Exception as e:Clock.schedule_once(lambda dt:self.set_status('اتصال ناموفق: '+str(e)[:130],RED),0)
 
     def save_auto_settings(self,*_):
         try:

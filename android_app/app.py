@@ -313,7 +313,12 @@ class RadarApp(App):
             ir.add_widget(cell)
         ind.add_widget(ir)
         mac=self.card(height=58,padding=8)
-        self.card_text(mac,f'MACD: {macd}',GREEN if float(macd or 0)>=0 else RED,12,True,height=36,align='center')
+        try:
+            macd_value=float(macd)
+            macd_color=GREEN if macd_value>=0 else RED
+        except (TypeError,ValueError,OverflowError):
+            macd_color=MUTED
+        self.card_text(mac,f'MACD: {macd}',macd_color,12,True,height=36,align='center')
 
         reason=self.card(padding=11,bg=(.035,.105,.075,1) if sig=='BUY' else (.11,.045,.055,1) if sig=='SELL' else (.10,.085,.035,1))
         self.card_text(reason,'دلیل پیشنهاد تحلیل',col,13,True,height=30)

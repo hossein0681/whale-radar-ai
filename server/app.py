@@ -440,5 +440,81 @@ def trade_history(user_id):
     with db() as c: rows=c.execute('SELECT * FROM trades WHERE user_id=? ORDER BY id DESC LIMIT 100',(user_id,)).fetchall()
     return jsonify({'trades':[dict(x) for x in rows]})
 
+
+# Multi-exchange spot account endpoints. All credential/order routes require a
+# server-side access token; never embed this token or exchange secrets in the APK.
+import hmac
+import exchange_trading as exchange_service
+
+
+def _exchange_auth_ok():
+    expected = os.getenv('EXCHANGE_API_ACCESS_TOKEN', '').strip()
+    supplied = request.headers.get('X-Exchange-Access-Token', '').strip()
+    return bool(expected and supplied and hmac.compare_digest(expected, supplied))
+
+
+def _exchange_auth_error():
+    return jsonify({'error': 'اتصال امن صرافی هنوز روی سرور پیکربندی نشده است'}), 503
+
+
+@app.get('/api/exchanges')
+def exchange_accounts():
+    if not _exchange_auth_ok(): return _exchange_auth_error()
+    user = str(request.args.get('user_id', 'demo'))
+    return jsonify({'accounts': exchange_service.list_accounts(user),
+                    'supported': sorted(exchange_service.SUPPORTED_EXCHANGES)})
+
+
+@app.post('/api/exchanges/connect')
+def exchange_connect():
+    if not _exchange_auth_ok(): return _exchange_auth_error()
+    d = request.get_json(silent=True) or {}
+    try:
+        result = exchange_service.save_credentials(
+            str(d.get('user_id', 'demo')), d.get('exchange'),
+            str(d.get('api_key', '')).strip(), str(d.get('secret', '')).strip(),
+            str(d.get('passphrase', '')).strip() or None)
+        return jsonify(result)
+    except Exception as exc:
+        return jsonify({'error': str(exc)[:180]}), 400
+
+
+@app.get('/api/exchanges/balance/<exchange_id>')
+def exchange_balance(exchange_id):
+    if not _exchange_auth_ok(): return _exchange_auth_error()
+    user = str(request.args.get('user_id', 'demo'))
+    try: return jsonify(exchange_service.account_balance(user, exchange_id))
+    except Exception as exc: return jsonify({'error': str(exc)[:180]}), 400
+
+
+@app.get('/api/auto/settings')
+def auto_settings_read():
+    if not _exchange_auth_ok(): return _exchange_auth_error()
+    user = str(request.args.get('user_id', 'demo'))
+    return jsonify(exchange_service.get_auto_settings(user))
+
+
+@app.post('/api/auto/settings')
+def auto_settings_write():
+    if not _exchange_auth_ok(): return _exchange_auth_error()
+    d = request.get_json(silent=True) or {}
+    try: return jsonify(exchange_service.save_auto_settings(str(d.get('user_id', 'demo')), d))
+    except Exception as exc: return jsonify({'error': str(exc)[:180]}), 400
+
+
+@app.post('/api/exchanges/order')
+def exchange_spot_order():
+    if not _exchange_auth_ok(): return _exchange_auth_error()
+    d = request.get_json(silent=True) or {}
+    try:
+        result = exchange_service.place_spot_market_order(
+            str(d.get('user_id', 'demo')), str(d.get('exchange', '')),
+            str(d.get('symbol', '')), str(d.get('side', '')),
+            float(d.get('quote_amount', 0)), d.get('live_ack'))
+        return jsonify({'ok': True, 'order': result})
+    except Exception as exc:
+        return jsonify({'error': str(exc)[:180]}), 400
+
+
 init()
 if __name__=='__main__': app.run(host='0.0.0.0',port=int(os.environ.get('PORT','8000')))

@@ -71,6 +71,7 @@ jobs:
           test -f android_app/app.py
           test -f android_app/buildozer.spec
           python -m py_compile android_app/app.py
+          python -m py_compile server/app.py
           cp android_app/app.py android_app/main.py
           # Replace the incomplete Arabic-only font with a complete Persian+Latin font.
           cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf android_app/Vazirmatn-Regular.ttf

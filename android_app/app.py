@@ -51,28 +51,25 @@ def money(v):
 def field(hint,value=''):
     return TextInput(text=str(value),hint_text=fa(hint),multiline=False,size_hint_y=None,height=42,font_name=FONT_NAME,font_size=sp(12),background_color=PANEL,foreground_color=WHITE,cursor_color=YELLOW)
 
-class PriceChart(Widget):
-    def __init__(self,prices,e20,e50,**kw):
-        super().__init__(**kw); self.prices=prices or []; self.e20=e20 or []; self.e50=e50 or []; self.bind(pos=self.draw,size=self.draw); Clock.schedule_once(self.draw,0)
+class CandleChart(Widget):
+    def __init__(self,candles,**kw):
+        super().__init__(**kw); self.candles=candles or []; self.bind(pos=self.draw,size=self.draw); Clock.schedule_once(self.draw,0)
     def draw(self,*_):
-        self.canvas.clear()
-        if len(self.prices)<2 or self.width<5 or self.height<5:return
-        vals=[float(v) for seq in (self.prices,self.e20,self.e50) for v in seq if v is not None]
-        if not vals:return
-        lo=min(vals); hi=max(vals); span=max(hi-lo,abs(hi)*.00001,1e-12); pad=dp(12)
-        def pts(seq):
-            seq=seq[-len(self.prices):]; out=[]
-            for i,v in enumerate(seq):out.extend([self.x+pad+(self.width-2*pad)*i/max(1,len(seq)-1),self.y+pad+(self.height-2*pad)*(float(v)-lo)/span])
-            return out
+        self.canvas.clear(); data=self.candles[-65:]
+        if len(data)<2 or self.width<5 or self.height<5:return
+        lo=min(float(c[3]) for c in data); hi=max(float(c[2]) for c in data); span=max(hi-lo,abs(hi)*.00001,1e-12)
+        pad=dp(12); ch=self.height-2*pad; cw=self.width-2*pad; step=cw/len(data); bw=max(dp(2),step*.58)
+        def yy(v): return self.y+pad+ch*(float(v)-lo)/span
         with self.canvas:
             Color(.12,.16,.22,1)
             for i in range(1,5):
                 y=self.y+self.height*i/5; Line(points=[self.x,y,self.right,y],width=dp(.55))
-            for i in range(1,6):
-                x=self.x+self.width*i/6; Line(points=[x,self.y,x,self.top],width=dp(.55))
-            if self.e50: Color(.18,.82,.55,1);Line(points=pts(self.e50),width=dp(1.7))
-            if self.e20: Color(1,.78,.12,1);Line(points=pts(self.e20),width=dp(1.9))
-            Color(.12,.62,1,1);Line(points=pts(self.prices),width=dp(2.2))
+            for i,c in enumerate(data):
+                o,h,l,cl=[float(v) for v in c[:4]]; x=self.x+pad+(i+.5)*step
+                if cl>=o: Color(.15,.78,.48,1)
+                else: Color(.95,.28,.30,1)
+                Line(points=[x,yy(l),x,yy(h)],width=dp(1.1))
+                y1=yy(min(o,cl)); y2=yy(max(o,cl)); RoundedRectangle(pos=(x-bw/2,y1),size=(bw,max(dp(2),y2-y1)),radius=[dp(1)])
 
 class RadarApp(App):
     def build(self):
@@ -267,8 +264,8 @@ class RadarApp(App):
             b.bind(on_press=lambda *_ , d=days:self.change_timeframe(d));tfrow.add_widget(b)
         self.items.add_widget(tfrow)
         chartbox=self.card(height=210,padding=6,bg=(.025,.035,.052,1))
-        chart=PriceChart(x.get('prices',[]),x.get('ema20_series',[]),x.get('ema50_series',[]),size_hint_y=None,height=dp(165));chartbox.add_widget(chart)
-        self.card_text(chartbox,'قیمت: آبی     EMA20: زرد     EMA50: سبز',MUTED,9,height=22,align='center')
+        chart=CandleChart(x.get('candles',[]),size_hint_y=None,height=dp(165));chartbox.add_widget(chart)
+        self.card_text(chartbox,'کندل سبز: صعودی  |  کندل قرمز: نزولی',MUTED,9,height=22,align='center')
         self.card_text(self.items,'شاخص‌های تکنیکال',YELLOW,12,True,height=28)
         ind=self.card(height=92,padding=8)
         ir=BoxLayout(size_hint_y=None,height=dp(68),spacing=dp(6))

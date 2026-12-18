@@ -182,22 +182,65 @@ class RadarApp(App):
         if self.visible_count<len(self.filtered):
             b=self.button('نمایش ارزهای بیشتر',YELLOW,(.04,.04,.04,1));b.size_hint_y=None;b.height=40;b.bind(on_press=lambda *_:self.render_page());self.more_button=b;self.items.add_widget(b)
     def add_coin_card(self,c):
-        row=BoxLayout(size_hint_y=None,height=dp(82),padding=dp(8),spacing=dp(8))
+        # Compact, fixed-height rows prevent mixed Persian/Latin text from overlapping.
+        row=BoxLayout(orientation='horizontal',size_hint_y=None,height=dp(94),
+                      padding=[dp(10),dp(7)],spacing=dp(8))
         with row.canvas.before:
-            Color(*PANEL); row._bg=RoundedRectangle(pos=row.pos,size=row.size,radius=[dp(13)])
-        row.bind(pos=lambda w,v:setattr(w._bg,'pos',v),size=lambda w,v:setattr(w._bg,'size',v))
-        if c.get('image'):row.add_widget(AsyncImage(source=c['image'],size_hint=(None,None),size=(dp(38),dp(38))))
-        labels=BoxLayout(orientation='vertical')
-        labels.add_widget(Label(text=fa(f"{c.get('name','')} ({c.get('symbol','')})"),font_name=FONT_NAME,color=WHITE,font_size=sp(10),halign='right'))
-        try:ch=float(c.get('change_24h'));ct=f'{ch:+.2f}%';col=GREEN if ch>=0 else RED
-        except Exception:ct='—';col=MUTED
-        labels.add_widget(Label(text=fa(f"قیمت {money(c.get('price'))} | تغییر ۲۴ساعته {ct}"),font_name=FONT_NAME,color=col,font_size=sp(9),halign='right'))
+            Color(*PANEL)
+            row._bg=RoundedRectangle(pos=row.pos,size=row.size,radius=[dp(12)])
+        row.bind(pos=lambda w,v:setattr(w._bg,'pos',v),
+                 size=lambda w,v:setattr(w._bg,'size',v))
+
+        labels=BoxLayout(orientation='vertical',size_hint_x=1,spacing=dp(2))
+        name_text=f"{c.get('name','')} ({c.get('symbol','')})"
+        name_label=Label(text=fa(name_text),font_name=FONT_NAME,font_size=sp(11),
+                         color=WHITE,halign='right',valign='middle',
+                         size_hint_y=None,height=dp(27),shorten=True,shorten_from='left')
+        name_label.bind(size=lambda w,v:setattr(w,'text_size',(max(0,v[0]),v[1])))
+        labels.add_widget(name_label)
+
+        try:
+            ch=float(c.get('change_24h'))
+            change_text=f'{ch:+.2f}%'
+            change_color=GREEN if ch>=0 else RED
+        except Exception:
+            change_text='—';change_color=MUTED
+
+        price_label=Label(
+            text=fa(f"قیمت: {money(c.get('price'))}"),
+            font_name=FONT_NAME,font_size=sp(9),color=WHITE,
+            halign='right',valign='middle',size_hint_y=None,height=dp(23),
+            shorten=True,shorten_from='left')
+        price_label.bind(size=lambda w,v:setattr(w,'text_size',(max(0,v[0]),v[1])))
+        labels.add_widget(price_label)
+
+        change_label=Label(
+            text=fa(f"تغییر ۲۴ساعته: {change_text}"),
+            font_name=FONT_NAME,font_size=sp(9),color=change_color,
+            halign='right',valign='middle',size_hint_y=None,height=dp(21),
+            shorten=True,shorten_from='left')
+        change_label.bind(size=lambda w,v:setattr(w,'text_size',(max(0,v[0]),v[1])))
+        labels.add_widget(change_label)
+
         scan=self.signal_map.get(c.get('symbol','').upper()+'USDT')
         sig=scan.get('signal') if scan else None
-        st={'BUY':'فرصت خرید','SELL':'فرصت فروش','WAIT':'منتظر بمان'}.get(sig,'تحلیل نشده')
-        sc=GREEN if sig=='BUY' else RED if sig=='SELL' else YELLOW if sig=='WAIT' else MUTED
-        labels.add_widget(Label(text=fa('وضعیت: '+st),font_name=FONT_NAME,color=sc,font_size=sp(9),halign='right'))
-        row.add_widget(labels);b=self.button('تحلیل',YELLOW,(.04,.04,.04,1));b.size_hint_x=None;b.width=dp(55);b.bind(on_press=lambda *_ , coin=c:self.analyze_coin(coin));row.add_widget(b);self.items.add_widget(row)
+        status={'BUY':'فرصت خرید','SELL':'فرصت فروش','WAIT':'منتظر بمان'}.get(sig,'در انتظار تحلیل')
+        status_color=GREEN if sig=='BUY' else RED if sig=='SELL' else YELLOW if sig=='WAIT' else MUTED
+        status_label=Label(
+            text=fa('وضعیت: '+status),font_name=FONT_NAME,font_size=sp(9),
+            color=status_color,halign='right',valign='middle',
+            size_hint_y=None,height=dp(21),shorten=True,shorten_from='left')
+        status_label.bind(size=lambda w,v:setattr(w,'text_size',(max(0,v[0]),v[1])))
+        labels.add_widget(status_label)
+
+        # Avoid starting dozens of remote image downloads while scrolling the list.
+        row.add_widget(labels)
+        b=self.button('تحلیل',YELLOW,(.04,.04,.04,1))
+        b.size_hint=(None,1);b.width=dp(66)
+        b.bind(on_press=lambda *_ , coin=c:self.analyze_coin(coin))
+        row.add_widget(b)
+        self.items.add_widget(row)
+
     def analyze_coin(self,c):
         if self.busy:return
         self.busy=True;self.selected_coin=c;self.set_status('در حال تحلیل '+c.get('name',''));self.worker(self._analysis_worker,c)

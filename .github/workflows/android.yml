@@ -85,3 +85,5 @@ jobs:
           name: WHALE-RADAR-AI-APK
           path: android_app/bin/*.apk
           if-no-files-found: error
+
+# Rebuild after Persian font and bottom navigation corrections.

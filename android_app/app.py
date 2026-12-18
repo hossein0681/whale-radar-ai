@@ -1,11 +1,6 @@
-import os
-import threading
-from datetime import datetime
-
-import requests
-import arabic_reshaper
+import os, threading
+import requests, arabic_reshaper
 from bidi.algorithm import get_display
-
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.metrics import dp, sp
@@ -18,229 +13,176 @@ from kivy.uix.scrollview import ScrollView
 from kivy.core.window import Window
 from kivy.core.text import LabelBase
 from kivy.uix.image import AsyncImage
+from kivy.uix.widget import Widget
+from kivy.graphics import Color, Line
 
-API_BASE = "https://whale-radar-ai.onrender.com"
-BG = (0.035, 0.045, 0.065, 1)
-PANEL = (0.08, 0.10, 0.14, 1)
-YELLOW = (1, .78, .12, 1)
-GREEN = (.15, .78, .48, 1)
-RED = (.95, .28, .30, 1)
-WHITE = (.95, .97, 1, 1)
-MUTED = (.68, .73, .80, 1)
-FONT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Vazirmatn-Regular.ttf")
-FONT_NAME = "Roboto"
-if os.path.exists(FONT_PATH):
-    LabelBase.register(name="Vazirmatn", fn_regular=FONT_PATH)
-    FONT_NAME = "Vazirmatn"
+API_BASE='https://whale-radar-ai.onrender.com'
+BG=(.035,.045,.065,1); PANEL=(.08,.10,.14,1); YELLOW=(1,.78,.12,1); GREEN=(.15,.78,.48,1); RED=(.95,.28,.30,1); WHITE=(.95,.97,1,1); MUTED=(.68,.73,.80,1)
+FONT_PATH=os.path.join(os.path.dirname(os.path.abspath(__file__)),'Vazirmatn-Regular.ttf'); FONT_NAME='Roboto'
+if os.path.exists(FONT_PATH): LabelBase.register(name='Vazirmatn',fn_regular=FONT_PATH); FONT_NAME='Vazirmatn'
+def fa(v):
+    s=str(v)
+    try: return get_display(arabic_reshaper.reshape(s))
+    except Exception: return s
+def money(v):
+    try: return f"${float(v):,.6f}" if abs(float(v))<1 else f"${float(v):,.2f}"
+    except Exception: return '—'
+def field(hint, value=''):
+    return TextInput(text=str(value),hint_text=fa(hint),multiline=False,size_hint_y=None,height=dp(42),font_name=FONT_NAME,font_size=sp(12),background_color=PANEL,foreground_color=WHITE,cursor_color=YELLOW)
 
-
-def fa(value):
-    value = str(value)
-    try:
-        return get_display(arabic_reshaper.reshape(value))
-    except Exception:
-        return value
-
-
-def money(value):
-    try:
-        return f"${float(value):,.4f}" if abs(float(value)) < 1 else f"${float(value):,.2f}"
-    except Exception:
-        return "—"
-
+class PriceChart(Widget):
+    def __init__(self, prices, e20, e50, **kw):
+        super().__init__(**kw); self.prices=prices or []; self.e20=e20 or []; self.e50=e50 or []; self.bind(pos=self.draw,size=self.draw); Clock.schedule_once(self.draw,0)
+    def draw(self,*_):
+        self.canvas.clear()
+        if len(self.prices)<2 or self.width<5 or self.height<5: return
+        vals=self.prices+self.e20+self.e50; lo=min(vals); hi=max(vals); span=max(hi-lo,abs(hi)*.00001,1e-12); pad=dp(8)
+        def pts(seq):
+            n=len(self.prices); out=[]
+            for i,v in enumerate(seq[-n:]): out.extend([self.x+pad+(self.width-2*pad)*i/max(1,n-1),self.y+pad+(self.height-2*pad)*(float(v)-lo)/span])
+            return out
+        with self.canvas:
+            Color(.25,.65,1,1); Line(points=pts(self.prices),width=dp(1.7))
+            Color(1,.75,.12,1); Line(points=pts(self.e20),width=dp(1.2))
+            Color(.25,.85,.55,1); Line(points=pts(self.e50),width=dp(1.2))
 
 class RadarApp(App):
     def build(self):
-        Window.clearcolor = BG
-        self.busy = False
-        self.coins = []
-        self.filtered = []
-        self.page_size = 30
-        self.visible_count = 0
-        self.selected_coin = None
-
-        root = BoxLayout(orientation="vertical", padding=[dp(10), dp(10), dp(10), dp(28)], spacing=dp(7))
-        title = Label(text="[b]WHALE RADAR AI PRO[/b]", markup=True, font_name=FONT_NAME,
-                      color=YELLOW, font_size=sp(21), size_hint_y=None, height=dp(38))
-        root.add_widget(title)
-        subtitle = Label(text=fa("۲۰۰ ارز معتبر | تحلیل ساده برای همه"), font_name=FONT_NAME,
-                         color=MUTED, font_size=sp(11), size_hint_y=None, height=dp(24))
-        root.add_widget(subtitle)
-
-        top = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(7))
-        self.coins_btn = Button(text=fa("فهرست ارزها"), font_name=FONT_NAME, background_normal="",
-                                background_color=YELLOW, color=(.05,.05,.05,1))
-        self.coins_btn.bind(on_press=self.load_coins)
-        self.wallet_btn = Button(text=fa("به‌روزرسانی کیف پول"), font_name=FONT_NAME,
-                                 background_normal="", background_color=PANEL, color=WHITE)
-        self.wallet_btn.bind(on_press=self.load_wallet)
-        top.add_widget(self.coins_btn); top.add_widget(self.wallet_btn); root.add_widget(top)
-
-        self.balance = Label(text=fa("در حال اتصال به سرور..."), font_name=FONT_NAME, color=GREEN,
-                             font_size=sp(12), size_hint_y=None, height=dp(30), halign="right")
-        self.balance.bind(size=lambda o,v: setattr(o,"text_size",v)); root.add_widget(self.balance)
-        self.search = TextInput(hint_text=fa("جست‌وجوی نام یا نماد ارز..."), multiline=False,
-                                size_hint_y=None, height=dp(42), font_name=FONT_NAME,
-                                background_color=PANEL, foreground_color=WHITE, cursor_color=YELLOW)
-        self.search.bind(text=self.filter_coins); root.add_widget(self.search)
-        self.status = Label(text=fa("برای دریافت فهرست ارزها روی دکمه زرد بزنید"), font_name=FONT_NAME,
-                            color=MUTED, font_size=sp(10), size_hint_y=None, height=dp(30), halign="right")
-        self.status.bind(size=lambda o,v: setattr(o,"text_size",v)); root.add_widget(self.status)
-
-        self.scroll = ScrollView(do_scroll_x=False)
-        self.items = GridLayout(cols=1, spacing=dp(7), size_hint_y=None, padding=[0,0,0,dp(15)])
-        self.items.bind(minimum_height=self.items.setter("height"))
-        self.scroll.add_widget(self.items); root.add_widget(self.scroll)
-        self.load_wallet(); self.load_coins()
-        return root
-
-    def request(self, path, method="GET", payload=None):
-        response = requests.request(method, API_BASE.rstrip("/")+path, json=payload, timeout=35)
-        response.raise_for_status(); return response.json()
-
-    def set_status(self, text, color=MUTED):
-        self.status.text = fa(text); self.status.color = color
-
-    def load_wallet(self, *_):
-        threading.Thread(target=self._wallet_worker, daemon=True).start()
-
+        Window.clearcolor=BG; self.busy=False; self.coins=[]; self.filtered=[]; self.page_size=30; self.visible_count=0; self.selected_coin=None; self.buy_fee=.001; self.sell_fee=.001; self.fee_loaded=False
+        self.root=BoxLayout(orientation='vertical',padding=[dp(10),dp(8),dp(10),dp(25)],spacing=dp(6))
+        self.header=Label(text='[b]WHALE RADAR AI PRO[/b]',markup=True,font_name=FONT_NAME,color=YELLOW,font_size=sp(20),size_hint_y=None,height=dp(34)); self.root.add_widget(self.header)
+        nav=BoxLayout(size_hint_y=None,height=dp(42),spacing=dp(6))
+        self.coins_btn=self.button('فهرست ارزها',YELLOW,(.04,.04,.04,1)); self.coins_btn.bind(on_press=self.load_coins)
+        self.wallet_btn=self.button('کیف پول',PANEL,WHITE); self.wallet_btn.bind(on_press=self.load_wallet)
+        nav.add_widget(self.coins_btn); nav.add_widget(self.wallet_btn); self.root.add_widget(nav)
+        self.balance=Label(text=fa('در حال اتصال...'),font_name=FONT_NAME,color=GREEN,font_size=sp(11),size_hint_y=None,height=dp(28),halign='right'); self.root.add_widget(self.balance)
+        self.search=field('جست‌وجوی نام یا نماد ارز...'); self.search.bind(text=self.filter_coins); self.root.add_widget(self.search)
+        self.status=Label(text=fa(''),font_name=FONT_NAME,color=MUTED,font_size=sp(10),size_hint_y=None,height=dp(27),halign='right'); self.root.add_widget(self.status)
+        self.scroll=ScrollView(do_scroll_x=False); self.items=GridLayout(cols=1,spacing=dp(7),size_hint_y=None,padding=[0,0,0,dp(15)]); self.items.bind(minimum_height=self.items.setter('height')); self.scroll.add_widget(self.items); self.root.add_widget(self.scroll)
+        self.load_wallet(); self.load_coins(); return self.root
+    def button(self,text,bg=PANEL,fg=WHITE): return Button(text=fa(text),font_name=FONT_NAME,font_size=sp(11),background_normal='',background_color=bg,color=fg)
+    def request(self,path,method='GET',payload=None):
+        r=requests.request(method,API_BASE.rstrip('/')+path,json=payload,timeout=45); r.raise_for_status(); return r.json()
+    def set_status(self,t,c=MUTED): self.status.text=fa(t); self.status.color=c
+    def worker(self,fn,*args): threading.Thread(target=fn,args=args,daemon=True).start()
+    def load_wallet(self,*_): self.worker(self._wallet_worker)
     def _wallet_worker(self):
-        try:
-            data = self.request("/api/wallet/demo")
-            Clock.schedule_once(lambda dt: self.show_wallet(data), 0)
-        except Exception as e:
-            msg = str(e)[:100]
-            Clock.schedule_once(lambda dt: self.set_status("خطای کیف پول: "+msg, RED), 0)
-
-    def show_wallet(self, data):
-        balance = float(data.get("balance",0)); initial = float(data.get("initial_balance",0))
-        pnl = balance-initial
-        self.balance.text = fa(f"موجودی آزمایشی: {balance:,.2f} USDT  |  سود/زیان تحقق‌یافته: {pnl:+,.2f}")
-
-    def load_coins(self, *_):
-        if self.busy: return
-        self.busy = True; self.set_status("در حال دریافت فهرست ارزهای معتبر...")
-        threading.Thread(target=self._coins_worker, daemon=True).start()
-
-    def _coins_worker(self):
-        try:
-            data = self.request("/api/coins")
-            Clock.schedule_once(lambda dt: self.show_coins(data), 0)
-        except Exception as e:
-            msg=str(e)[:130]; Clock.schedule_once(lambda dt: self.finish_error("خطا در دریافت ارزها: "+msg),0)
-
-    def finish_error(self, message):
-        self.busy=False; self.set_status(message,RED)
-
-    def filter_coins(self, *_):
-        term=self.search.text.strip().lower()
-        self.filtered=[c for c in self.coins if term in c.get("name","").lower() or term in c.get("symbol","").lower()] if term else list(self.coins)
-        self.render_page(reset=True)
-
-    def show_coins(self, data):
-        self.busy=False
-        self.coins=data.get("coins",[]); self.filtered=list(self.coins)
-        self.visible_count=0; self.render_page(reset=True)
-        self.set_status(f"{len(self.coins)} ارز معتبر دریافت شد | برای جزئیات روی هر ارز بزنید",GREEN)
-
-    def render_page(self, reset=False):
-        if reset:
-            self.items.clear_widgets(); self.visible_count=0
-        if getattr(self, "more_button", None) is not None and self.more_button.parent is self.items:
-            self.items.remove_widget(self.more_button)
-        batch=self.filtered[self.visible_count:self.visible_count+self.page_size]
-        for coin in batch: self.add_coin_card(coin)
-        self.visible_count += len(batch)
-        self.more_button = None
-        if self.visible_count < len(self.filtered):
-            more=Button(text=fa("نمایش ارزهای بیشتر"),font_name=FONT_NAME,size_hint_y=None,height=dp(42),
-                        background_normal="",background_color=YELLOW,color=(.04,.04,.04,1))
-            more.bind(on_press=lambda *_: self.render_page()); self.more_button=more; self.items.add_widget(more)
-
-    def add_coin_card(self, coin):
-        card=BoxLayout(orientation="horizontal",padding=dp(8),spacing=dp(8),size_hint_y=None,height=dp(76))
-        from kivy.graphics import Color, RoundedRectangle
-        with card.canvas.before:
-            Color(*PANEL); card.bg=RoundedRectangle(pos=card.pos,size=card.size,radius=[dp(10)])
-        card.bind(pos=lambda o,v:setattr(o.bg,"pos",v),size=lambda o,v:setattr(o.bg,"size",v))
-        if coin.get("image"):
-            img=AsyncImage(source=coin["image"],size_hint=(None,None),size=(dp(42),dp(42)),allow_stretch=True)
-            card.add_widget(img)
-        labels=BoxLayout(orientation="vertical",spacing=dp(2))
-        nm=Label(text=f"[b]{coin.get('name','')}  ({coin.get('symbol','')})[/b]",markup=True,
-                 font_name=FONT_NAME,color=WHITE,font_size=sp(12),halign="right")
-        nm.bind(size=lambda o,v:setattr(o,"text_size",v)); labels.add_widget(nm)
-        p=coin.get("price"); ch=coin.get("change_24h")
-        try: change_text=f"تغییر ۲۴ساعته: {float(ch):+.2f}%"; chcolor=GREEN if float(ch)>=0 else RED
-        except Exception: change_text="تغییر ۲۴ساعته: —"; chcolor=MUTED
-        detail=Label(text=fa(f"قیمت: {money(p)}  |  {change_text}"),font_name=FONT_NAME,color=chcolor,font_size=sp(10),halign="right")
-        detail.bind(size=lambda o,v:setattr(o,"text_size",v)); labels.add_widget(detail)
-        card.add_widget(labels)
-        btn=Button(text=fa("تحلیل"),font_name=FONT_NAME,size_hint=(None,1),width=dp(62),
-                   background_normal="",background_color=YELLOW,color=(.04,.04,.04,1))
-        btn.bind(on_press=lambda *_ , c=coin:self.analyze_coin(c)); card.add_widget(btn)
-        self.items.add_widget(card)
-
-    def analyze_coin(self, coin):
+        try: d=self.request('/api/wallet/demo'); Clock.schedule_once(lambda dt:self.show_wallet(d),0)
+        except Exception as e: Clock.schedule_once(lambda dt:self.set_status('خطای کیف پول: '+str(e)[:100],RED),0)
+    def show_wallet(self,d):
+        self.wallet_data=d
+        if not self.fee_loaded:
+            self.buy_fee=float(d.get('buy_fee_rate',.001)); self.sell_fee=float(d.get('sell_fee_rate',.001)); self.fee_loaded=True
+        self.balance.text=fa(f"موجودی: {float(d.get('balance',0)):,.2f} USDT")
+    def load_coins(self,*_):
         if self.busy:return
-        self.busy=True; self.set_status("در حال تحلیل "+coin.get("name","")+" ...")
-        threading.Thread(target=self._analysis_worker,args=(coin,),daemon=True).start()
-
-    def _analysis_worker(self, coin):
-        symbol=coin.get("symbol","").upper()+"USDT"
+        self.busy=True; self.set_status('در حال دریافت فهرست ۲۰۰ ارز...'); self.worker(self._coins_worker)
+    def _coins_worker(self):
+        try: d=self.request('/api/coins'); Clock.schedule_once(lambda dt:self.show_coins(d),0)
+        except Exception as e: Clock.schedule_once(lambda dt:self.finish_error('خطا: '+str(e)[:120]),0)
+    def finish_error(self,msg): self.busy=False; self.set_status(msg,RED)
+    def filter_coins(self,*_):
+        q=self.search.text.strip().lower(); self.filtered=[c for c in self.coins if q in c.get('name','').lower() or q in c.get('symbol','').lower()] if q else list(self.coins); self.render_page(True)
+    def show_coins(self,d): self.busy=False; self.coins=d.get('coins',[]); self.filtered=list(self.coins); self.render_page(True); self.set_status(f"{len(self.coins)} ارز دریافت شد",GREEN)
+    def render_page(self,reset=False):
+        if reset:self.items.clear_widgets(); self.visible_count=0
+        if getattr(self,'more_button',None) and self.more_button.parent is self.items:self.items.remove_widget(self.more_button)
+        for c in self.filtered[self.visible_count:self.visible_count+self.page_size]: self.add_coin_card(c)
+        self.visible_count+=len(self.filtered[self.visible_count:self.visible_count+self.page_size]); self.more_button=None
+        if self.visible_count<len(self.filtered):
+            b=self.button('نمایش ارزهای بیشتر',YELLOW,(.04,.04,.04,1)); b.size_hint_y=None; b.height=dp(40); b.bind(on_press=lambda *_:self.render_page()); self.more_button=b; self.items.add_widget(b)
+    def add_coin_card(self,c):
+        row=BoxLayout(size_hint_y=None,height=dp(68),padding=dp(5),spacing=dp(6))
+        if c.get('image'): row.add_widget(AsyncImage(source=c['image'],size_hint=(None,None),size=(dp(38),dp(38))))
+        labels=BoxLayout(orientation='vertical')
+        a=Label(text=f"[b]{c.get('name','')} ({c.get('symbol','')})[/b]",markup=True,font_name=FONT_NAME,color=WHITE,font_size=sp(11),halign='right'); labels.add_widget(a)
+        try: ch=float(c.get('change_24h')); ct=f'{ch:+.2f}%'; col=GREEN if ch>=0 else RED
+        except Exception: ct='—'; col=MUTED
+        labels.add_widget(Label(text=fa(f"قیمت {money(c.get('price'))} | تغییر ۲۴ساعته {ct}"),font_name=FONT_NAME,color=col,font_size=sp(9),halign='right')); row.add_widget(labels)
+        b=self.button('تحلیل',YELLOW,(.04,.04,.04,1)); b.size_hint_x=None; b.width=dp(58); b.bind(on_press=lambda *_ , coin=c:self.analyze_coin(coin)); row.add_widget(b); self.items.add_widget(row)
+    def analyze_coin(self,c):
+        if self.busy:return
+        self.busy=True; self.selected_coin=c; self.set_status('در حال تحلیل '+c.get('name','')); self.worker(self._analysis_worker,c)
+    def _analysis_worker(self,c):
+        try:d=self.request('/api/analysis/'+c.get('symbol','').upper()+'USDT'); Clock.schedule_once(lambda dt:self.show_analysis(d,c),0)
+        except Exception as e: Clock.schedule_once(lambda dt:self.finish_error('تحلیل ناموفق: '+str(e)[:120]),0)
+    def show_analysis(self,x,c):
+        self.busy=False
+        if x.get('error'): self.set_status(x['error'],RED); return
+        self.items.clear_widgets(); sig=x.get('signal','WAIT'); col=GREEN if sig=='BUY' else RED if sig=='SELL' else YELLOW
+        self.add_label(f"{c.get('name')} ({c.get('symbol')})",WHITE,17)
+        self.add_label('وضعیت: '+x.get('signal_fa',{'BUY':'فرصت خرید','SELL':'فروش / خروج','WAIT':'منتظر بمان'}.get(sig,'منتظر بمان')),col,14)
+        chart=PriceChart(x.get('prices',[]),x.get('ema20_series',[]),x.get('ema50_series',[]),size_hint_y=None,height=dp(175)); self.items.add_widget(chart)
+        self.add_label('نمودار قیمت آبی | EMA20 زرد | EMA50 سبز',MUTED,9)
+        self.add_label(f"قیمت: {money(x.get('price'))} | امتیاز: {x.get('score','—')}/100\nRSI: {x.get('rsi','—')} | EMA20: {money(x.get('ema20'))}\nEMA50: {money(x.get('ema50'))} | MACD: {x.get('macd','—')}",WHITE,11)
+        self.add_label(x.get('reason',''),MUTED,10)
+        self.add_label('مبلغ خرید (USDT)',YELLOW,10); self.amount_input=field('مثلاً 100','100'); self.items.add_widget(self.amount_input)
+        self.add_label('کارمزد خرید (درصد)',YELLOW,10); self.buy_fee_input=field('مثلاً 0.1',str(self.buy_fee*100)); self.items.add_widget(self.buy_fee_input)
+        self.add_label('کارمزد فروش (درصد)',YELLOW,10); self.sell_fee_input=field('مثلاً 0.1',str(self.sell_fee*100)); self.items.add_widget(self.sell_fee_input)
+        if sig=='BUY':
+            b=self.button('ثبت خرید آزمایشی',YELLOW,(.04,.04,.04,1)); b.size_hint_y=None;b.height=dp(43);b.bind(on_press=lambda *_:self.paper_buy(x['symbol']));self.items.add_widget(b)
+        back=self.button('بازگشت به فهرست ارزها'); back.size_hint_y=None;back.height=dp(40);back.bind(on_press=lambda *_:self.render_page(True));self.items.add_widget(back)
+        self.set_status('تحلیل و نمودار آماده است؛ داده‌ها نمونه قیمت CoinGecko هستند.',GREEN)
+    def add_label(self,t,color=MUTED,size=11):
+        l=Label(text=fa(t),font_name=FONT_NAME,color=color,font_size=sp(size),halign='right',valign='middle',size_hint_y=None)
+        l.bind(width=lambda o,v:setattr(o,'text_size',(v,None)),texture_size=lambda o,v:setattr(o,'height',max(dp(30),v[1]+dp(8)))); self.items.add_widget(l); return l
+    def read_fee(self,widget):
+        v=float(widget.text.strip().replace(',','.'))/100
+        if not 0<=v<=.05: raise ValueError('کارمزد باید بین صفر تا ۵ درصد باشد')
+        return v
+    def paper_buy(self,symbol):
+        try: amount=float(self.amount_input.text.replace(',','')); fr=self.read_fee(self.buy_fee_input); self.read_fee(self.sell_fee_input)
+        except Exception as e:self.set_status(str(e),RED);return
+        if amount<=0:self.set_status('مبلغ خرید معتبر نیست',RED);return
+        self.buy_fee=fr; self.sell_fee=self.read_fee(self.sell_fee_input); self.set_status('در حال ثبت خرید...'); self.worker(self._buy_worker,symbol,amount,fr)
+    def _buy_worker(self,symbol,amount,fr):
+        try:r=self.request('/api/paper/buy','POST',{'user_id':'demo','symbol':symbol,'quote_amount':amount,'fee_rate':fr}); Clock.schedule_once(lambda dt:self.trade_done(r,'خرید'),0)
+        except Exception as e:Clock.schedule_once(lambda dt:self.finish_error('خطای خرید: '+str(e)[:120]),0)
+    def trade_done(self,r,verb):
+        if not r.get('ok'):self.set_status(r.get('error','خطای معامله'),RED);return
+        self.set_status(f"{verb} ثبت شد | کارمزد: {money(r.get('fee'))}",GREEN); self.load_wallet()
+    def show_wallet_page(self,d):
+        self.show_wallet(d); self.items.clear_widgets(); self.add_label('کیف پول آزمایشی',YELLOW,16)
+        self.add_label(f"موجودی قابل استفاده: {money(d.get('balance'))} USDT",GREEN,13)
+        self.add_label('تنظیم کارمزد معاملات (درصد)',YELLOW,11)
+        self.add_label('کارمزد خرید',MUTED,9); self.buy_fee_input=field('مثلاً 0.1',f"{self.buy_fee*100:g}"); self.items.add_widget(self.buy_fee_input)
+        self.add_label('کارمزد فروش',MUTED,9); self.sell_fee_input=field('مثلاً 0.1',f"{self.sell_fee*100:g}"); self.items.add_widget(self.sell_fee_input)
+        save=self.button('ذخیره تنظیم کارمزد برای معاملات بعدی',YELLOW,(.04,.04,.04,1)); save.size_hint_y=None; save.height=dp(38); save.bind(on_press=self.save_fee_settings); self.items.add_widget(save)
+        positions=d.get('open_positions',[])
+        if not positions:self.add_label('هنوز دارایی بازی ثبت نشده است.',MUTED,11)
+        for p in positions:
+            pnl=p.get('unrealized_pnl'); pc=GREEN if (pnl or 0)>=0 else RED
+            self.add_label(f"{p.get('symbol')} | تعداد: {float(p.get('qty',0)):.8g}\nخرید: {money(p.get('entry'))} | قیمت فعلی: {money(p.get('current_price'))}\nارزش: {money(p.get('market_value'))} | سود/زیان: {money(pnl)}",pc,10)
+            b=self.button('فروش این دارایی',RED,WHITE); b.size_hint_y=None;b.height=dp(39);b.bind(on_press=lambda *_ , pid=p['id']:self.sell_position(pid));self.items.add_widget(b)
+        h=self.button('تاریخچه معاملات');h.size_hint_y=None;h.height=dp(40);h.bind(on_press=lambda *_:self.load_history());self.items.add_widget(h)
+        back=self.button('بازگشت به فهرست ارزها');back.size_hint_y=None;back.height=dp(40);back.bind(on_press=lambda *_:self.render_page(True));self.items.add_widget(back)
+        self.set_status('کیف پول به‌روزرسانی شد',GREEN)
+    def load_wallet(self,*_): self.worker(self._wallet_page_worker)
+    def _wallet_page_worker(self):
+        try:d=self.request('/api/wallet/demo');Clock.schedule_once(lambda dt:self.show_wallet_page(d),0)
+        except Exception as e:Clock.schedule_once(lambda dt:self.set_status('خطای کیف پول: '+str(e)[:100],RED),0)
+    def save_fee_settings(self,*_):
         try:
-            data=self.request("/api/analysis/"+symbol)
-            Clock.schedule_once(lambda dt:self.show_analysis(data,coin),0)
-        except Exception as e:
-            msg=str(e)[:130]; Clock.schedule_once(lambda dt:self.finish_error("تحلیل در دسترس نیست: "+msg),0)
+            self.buy_fee=self.read_fee(self.buy_fee_input); self.sell_fee=self.read_fee(self.sell_fee_input)
+            self.set_status(f"کارمزد تنظیم شد | خرید {self.buy_fee*100:g}% | فروش {self.sell_fee*100:g}%",GREEN)
+        except Exception as e: self.set_status(str(e),RED)
+    def sell_position(self,pid):
+        try: fr=self.read_fee(self.sell_fee_input) if hasattr(self,'sell_fee_input') else self.sell_fee
+        except Exception as e:self.set_status(str(e),RED);return
+        self.sell_fee=fr; self.set_status('در حال فروش آزمایشی...'); self.worker(self._sell_worker,pid,fr)
+    def _sell_worker(self,pid,fr):
+        try:r=self.request('/api/paper/sell','POST',{'user_id':'demo','position_id':pid,'fee_rate':fr});Clock.schedule_once(lambda dt:self.sell_done(r),0)
+        except Exception as e:Clock.schedule_once(lambda dt:self.finish_error('خطای فروش: '+str(e)[:120]),0)
+    def sell_done(self,r):
+        if not r.get('ok'):self.set_status(r.get('error','خطای فروش'),RED);return
+        self.set_status(f"فروش انجام شد | سود/زیان: {money(r.get('pnl'))} | کارمزد: {money(r.get('fee'))}",GREEN);self.load_wallet()
+    def load_history(self):self.worker(self._history_worker)
+    def _history_worker(self):
+        try:d=self.request('/api/trades/demo');Clock.schedule_once(lambda dt:self.show_history(d),0)
+        except Exception as e:Clock.schedule_once(lambda dt:self.set_status('خطای تاریخچه: '+str(e)[:100],RED),0)
+    def show_history(self,d):
+        self.items.clear_widgets();self.add_label('تاریخچه ۱۰۰ معامله اخیر',YELLOW,15)
+        for t in d.get('trades',[]):self.add_label(f"{t.get('side')} | {t.get('symbol')} | مقدار: {float(t.get('qty',0)):.7g}\nقیمت: {money(t.get('price'))} | کارمزد: {money(t.get('fee'))} | سود/زیان: {money(t.get('pnl'))}",WHITE,10)
+        b=self.button('بازگشت به کیف پول');b.size_hint_y=None;b.height=dp(40);b.bind(on_press=self.load_wallet);self.items.add_widget(b)
 
-    def show_analysis(self, x, coin):
-        self.busy=False; self.items.clear_widgets()
-        signal=x.get("signal","WAIT")
-        color=GREEN if signal=="BUY" else RED if signal=="SELL" else YELLOW
-        title=Label(text=f"[b]{fa(coin.get('name',''))} ({coin.get('symbol','')})[/b]",markup=True,
-                    font_name=FONT_NAME,color=WHITE,font_size=sp(17),size_hint_y=None,height=dp(40))
-        self.items.add_widget(title)
-        try: badge={"BUY":"فرصت خرید","SELL":"فروش / خروج","WAIT":"منتظر بمان"}[signal]
-        except Exception: badge="منتظر بمان"
-        self.info_card("وضعیت بازار: "+badge,color)
-        self.info_card(f"قیمت: {money(x.get('price'))}\nامتیاز شرایط: {x.get('score','—')} از ۱۰۰\nRSI: {x.get('rsi','—')}\nEMA20: {x.get('ema20','—')}\nEMA50: {x.get('ema50','—')}\nMACD: {x.get('macd','—')}",WHITE)
-        self.info_card("توضیح ساده: "+x.get("reason","شاخص‌ها را بررسی کنید."),MUTED)
-        self.info_card("این فقط تحلیل تقریبی بازار است و تضمین سود نیست. ابتدا با مبلغ مجازی تمرین کنید.",YELLOW)
-        if signal=="BUY":
-            b=Button(text=fa("خرید آزمایشی ۱۰۰ تتر"),font_name=FONT_NAME,size_hint_y=None,height=dp(44),
-                     background_normal="",background_color=YELLOW,color=(.04,.04,.04,1))
-            b.bind(on_press=lambda *_:self.paper_buy(x["symbol"],100)); self.items.add_widget(b)
-        back=Button(text=fa("بازگشت به فهرست ۲۰۰ ارز"),font_name=FONT_NAME,size_hint_y=None,height=dp(42),
-                    background_normal="",background_color=PANEL,color=WHITE)
-        back.bind(on_press=lambda *_:self.render_page(reset=True)); self.items.add_widget(back)
-        self.set_status("تحلیل تکمیل شد | داده‌های CoinGecko",GREEN)
-
-    def info_card(self,text,color):
-        lbl=Label(text=fa(text),font_name=FONT_NAME,color=color,font_size=sp(12),halign="right",valign="middle",
-                  size_hint_y=None)
-        lbl.bind(width=lambda o,v:setattr(o,"text_size",(v,None)),texture_size=lambda o,v:setattr(o,"height",max(dp(42),v[1]+dp(18))))
-        from kivy.graphics import Color, RoundedRectangle
-        wrap=BoxLayout(padding=dp(8),size_hint_y=None); wrap.add_widget(lbl); wrap.bind(minimum_height=wrap.setter("height"))
-        with wrap.canvas.before:
-            Color(*PANEL); wrap.bg=RoundedRectangle(pos=wrap.pos,size=wrap.size,radius=[dp(9)])
-        wrap.bind(pos=lambda o,v:setattr(o.bg,"pos",v),size=lambda o,v:setattr(o.bg,"size",v))
-        self.items.add_widget(wrap)
-
-    def paper_buy(self,symbol,amount):
-        self.set_status("در حال ثبت معامله آزمایشی...")
-        threading.Thread(target=self._buy_worker,args=(symbol,amount),daemon=True).start()
-
-    def _buy_worker(self,symbol,amount):
-        try:
-            result=self.request("/api/paper/buy","POST",{"user_id":"demo","symbol":symbol,"quote_amount":amount})
-            Clock.schedule_once(lambda dt:self.buy_done(result),0)
-        except Exception as e:
-            msg=str(e)[:120]; Clock.schedule_once(lambda dt:self.finish_error("خطای معامله آزمایشی: "+msg),0)
-
-    def buy_done(self,result):
-        self.set_status("خرید آزمایشی ثبت شد: "+str(result.get("symbol","")),GREEN); self.load_wallet()
-
-
-if __name__ == "__main__":
-    RadarApp().run()
+if __name__=='__main__': RadarApp().run()

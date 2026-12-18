@@ -4,7 +4,7 @@ API credentials are encrypted at rest and must never be shipped in the APK.
 Live orders are disabled unless explicitly enabled by server environment.
 """
 import os
-import sqlite3
+import db_layer as sqlite3
 import time
 from cryptography.fernet import Fernet, InvalidToken
 import ccxt

@@ -150,7 +150,7 @@ def write_fx_settings(user_id):
 
 @app.get('/api/settings/fees/<user_id>')
 def read_fee_settings(user_id):
-    return jsonify(get_fees(user_id))
+    return jsonify({**get_fees(user_id),**get_fx(user_id)})
 
 @app.post('/api/settings/fees/<user_id>')
 def write_fee_settings(user_id):

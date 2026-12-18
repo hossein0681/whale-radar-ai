@@ -188,6 +188,34 @@ def write_fee_settings(user_id):
         c.execute('INSERT INTO fee_settings(user_id,buy_fee,sell_fee,updated) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET buy_fee=excluded.buy_fee,sell_fee=excluded.sell_fee,updated=excluded.updated',(user_id,bf,sf,now()))
     return jsonify({'ok':True,'buy_fee_rate':bf,'sell_fee_rate':sf})
 
+@app.get('/')
+def home():
+    # Lightweight service landing page; API endpoints remain unchanged.
+    return """<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WHALE RADAR AI PRO</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eef2ff;font-family:Tahoma,Arial,sans-serif;display:grid;place-items:center;min-height:100vh;padding:24px}
+main{width:min(560px,100%);background:#121d31;border:1px solid #263754;border-radius:20px;padding:28px;box-shadow:0 18px 60px #0006}
+h1{font-size:25px;margin:0 0 8px;color:#f8c84a}p{color:#bdc9dc;line-height:1.9}
+.status{display:inline-block;padding:7px 12px;border-radius:20px;background:#123d32;color:#65e6b2;font-size:13px}
+a{display:block;margin-top:12px;padding:13px 16px;border-radius:12px;background:#1b2b45;color:#eaf1ff;text-decoration:none}
+a:hover{background:#263b5d}.note{font-size:12px;color:#91a1b9;margin-top:20px}
+</style></head>
+<body><main>
+<h1>WHALE RADAR AI PRO</h1>
+<span class="status">● سرویس وب فعال است</span>
+<p>صفحه اصلی سرور با موفقیت بارگذاری شد. برای بررسی وضعیت سرویس و داده‌های بازار از مسیرهای زیر استفاده کنید.</p>
+<a href="/health">وضعیت سلامت سرور</a>
+<a href="/api/auto/status">وضعیت موتور معاملات آزمایشی</a>
+<a href="/api/wallet/demo">کیف پول مجازی</a>
+<a href="/api/scan">اسکن بازار</a>
+<div class="note">معاملات این نسخه آزمایشی هستند؛ اتصال و سفارش واقعی صرافی قفل است.</div>
+</main></body></html>"""
+
 @app.get('/health')
 def health(): return jsonify({'ok':True,'service':'WHALE RADAR AI PRO','version':'3.0','market_data':'CoinGecko','api_key_configured':bool(COINGECKO_API_KEY)})
 

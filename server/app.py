@@ -14,17 +14,15 @@ COINGECKO_API_KEY = os.environ.get("COINGECKO_API_KEY", "").strip()
 FEE_RATE = 0.001
 HTTP = requests.Session()
 
-# CoinGecko IDs corresponding to the symbols used by the Android app.
+# Dynamic top-market list. Only coins with meaningful market cap and volume are shown.
 COINS = {
-    "BTCUSDT": "bitcoin",
-    "ETHUSDT": "ethereum",
-    "SOLUSDT": "solana",
-    "BNBUSDT": "binancecoin",
-    "XRPUSDT": "ripple",
-    "DOGEUSDT": "dogecoin",
-    "ADAUSDT": "cardano",
-    "LINKUSDT": "chainlink",
+    "BTCUSDT": "bitcoin", "ETHUSDT": "ethereum", "SOLUSDT": "solana",
+    "BNBUSDT": "binancecoin", "XRPUSDT": "ripple", "DOGEUSDT": "dogecoin",
+    "ADAUSDT": "cardano", "LINKUSDT": "chainlink"
 }
+COIN_ROWS = []
+COIN_ROWS_AT = 0
+COIN_LIST_LOCK = __import__("threading").Lock()
 
 
 def now():
@@ -114,10 +112,45 @@ def cg_get(path, params=None):
     return response.json()
 
 
+def refresh_coin_list(force=False):
+    """Fetch one ranked market list; cache it to keep requests fast and light."""
+    global COIN_ROWS, COIN_ROWS_AT, COINS
+    import time
+    with COIN_LIST_LOCK:
+        if COIN_ROWS and not force and time.time() - COIN_ROWS_AT < 600:
+            return COIN_ROWS
+        rows = cg_get("/coins/markets", {
+            "vs_currency": "usd", "order": "market_cap_desc",
+            "per_page": 250, "page": 1, "sparkline": "false",
+            "price_change_percentage": "24h"
+        })
+        # Exclude tiny/illiquid projects. Return up to 200 leading qualified assets.
+        qualified = [x for x in rows if
+            float(x.get("market_cap") or 0) >= 20_000_000 and
+            float(x.get("total_volume") or 0) >= 500_000 and
+            x.get("id") and x.get("symbol")]
+        qualified = qualified[:200]
+        COIN_ROWS = [{
+            "id": x["id"], "symbol": str(x["symbol"]).upper(),
+            "name": x.get("name") or str(x["symbol"]).upper(),
+            "image": x.get("image") or "",
+            "price": x.get("current_price"),
+            "change_24h": x.get("price_change_percentage_24h"),
+            "market_cap": x.get("market_cap"),
+            "volume_24h": x.get("total_volume"),
+            "market_cap_rank": x.get("market_cap_rank")
+        } for x in qualified]
+        COINS = {r["symbol"] + "USDT": r["id"] for r in COIN_ROWS}
+        COIN_ROWS_AT = time.time()
+        return COIN_ROWS
+
+
 def coin_id(symbol):
     symbol = str(symbol).upper()
+    if not COINS:
+        refresh_coin_list()
     if symbol not in COINS:
-        raise ValueError("Unsupported symbol")
+        raise ValueError("Unsupported or unlisted symbol")
     return COINS[symbol]
 
 
@@ -217,9 +250,9 @@ def analyze(symbol):
     signal = "BUY" if score >= 70 else "SELL" if score <= 30 else "WAIT"
 
     translations = {
-        "BUY": "بررسی خرید",
-        "SELL": "بررسی فروش/خروج",
-        "WAIT": "فعلاً عدم ورود"
+        "BUY": "亘乇乇爻蹖 禺乇蹖丿",
+        "SELL": "亘乇乇爻蹖 賮乇賵卮/禺乇賵噩",
+        "WAIT": "賮毓賱丕賸 毓丿賲 賵乇賵丿"
     }
 
     return {
@@ -232,7 +265,7 @@ def analyze(symbol):
         "score": score,
         "signal": signal,
         "signal_fa": translations[signal],
-        "reason": "تحلیل تقریبی بر اساس نمونه‌های قیمت، روند، RSI و MACD",
+        "reason": "鬲丨賱蹖賱 鬲賯乇蹖亘蹖 亘乇 丕爻丕爻 賳賲賵賳賴鈥屬囏й� 賯蹖賲鬲貙 乇賵賳丿貙 RSI 賵 MACD",
         "data_source": "CoinGecko",
         "timeframe": "approximately_15m"
     }
@@ -249,26 +282,41 @@ def health():
     })
 
 
+@app.get("/api/coins")
+def coins_endpoint():
+    try:
+        rows = refresh_coin_list()
+        return jsonify({"coins": rows, "count": len(rows), "source": "CoinGecko", "updated_at": now()})
+    except Exception as e:
+        return jsonify({"coins": [], "count": 0, "error": str(e)[:160]}), 503
+
+
+@app.get("/api/analysis/<symbol>")
+def single_analysis(symbol):
+    symbol = str(symbol).upper()
+    try:
+        # Validate against the same trusted, liquid coin list.
+        refresh_coin_list()
+        result = analyze(symbol)
+        row = next((x for x in COIN_ROWS if x["symbol"] + "USDT" == symbol), None)
+        if row:
+            result["name"] = row["name"]
+            result["image"] = row["image"]
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({"error": str(e)[:160], "symbol": symbol}), 503
+
+
 @app.get("/api/analysis")
 def analysis():
-    results = []
-    errors = []
-
-    for symbol in COINS:
+    # Backward-compatible lightweight endpoint: only analyze the original eight.
+    results, errors = [], []
+    for symbol in ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT"]:
         try:
             results.append(analyze(symbol))
         except Exception as e:
-            errors.append({
-                "symbol": symbol,
-                "error": str(e)[:160]
-            })
-
-    return jsonify({
-        "signals": results,
-        "errors": errors,
-        "timestamp": now(),
-        "source": "CoinGecko"
-    })
+            errors.append({"symbol": symbol, "error": str(e)[:160]})
+    return jsonify({"signals": results, "errors": errors, "timestamp": now(), "source": "CoinGecko"})
 
 
 @app.get("/api/wallet/<user_id>")
@@ -302,12 +350,13 @@ def paper_buy():
     except (TypeError, ValueError):
         return jsonify({"error": "invalid amount"}), 400
 
-    if (
-        symbol not in COINS
-        or amount <= 0
-        or amount > 100000
-    ):
+    if amount <= 0 or amount > 100000:
         return jsonify({"error": "invalid order"}), 400
+    try:
+        refresh_coin_list()
+        coin_id(symbol)
+    except Exception:
+        return jsonify({"error": "coin is not in the approved market list"}), 400
 
     try:
         price = ticker_price(symbol)

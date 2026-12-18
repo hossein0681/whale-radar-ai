@@ -488,8 +488,27 @@ class RadarApp(App):
         self.card_text(self.items,'حد ضرر درصدی',YELLOW,10);self.auto_stop_input=field('مثلاً 2','2');self.items.add_widget(self.auto_stop_input)
         self.card_text(self.items,'حد سود درصدی',YELLOW,10);self.auto_take_input=field('مثلاً 4','4');self.items.add_widget(self.auto_take_input)
         self.add_button('ذخیره تنظیمات ربات آزمایشی',GREEN,(.02,.04,.03,1),42).bind(on_press=self.save_auto_settings)
+        self.add_button('▶ شروع معاملات خودکار مجازی',GREEN,(.02,.04,.03,1),44).bind(on_press=lambda *_:self.set_auto_running(True))
+        self.add_button('■ توقف معاملات خودکار',RED,WHITE,44).bind(on_press=lambda *_:self.set_auto_running(False))
+        self.add_button('وضعیت موتور اجرا',PANEL,YELLOW,38).bind(on_press=self.refresh_auto_status)
         self.add_button('تنظیمات کارمزد',PANEL,WHITE,38).bind(on_press=self.load_fee_settings)
         self.add_button('بازگشت به بازار',PANEL,WHITE,38).bind(on_press=self.load_coins)
+
+    def set_auto_running(self,enabled):
+        self.worker(self._auto_control_worker,enabled)
+    def _auto_control_worker(self,enabled):
+        try:
+            d=self.request('/api/auto/control','POST',{'user_id':'demo','enabled':bool(enabled),'mode':'paper'})
+            Clock.schedule_once(lambda dt:self.set_status('موتور معاملات مجازی '+('شروع شد' if enabled else 'متوقف شد'),GREEN if enabled else YELLOW),0)
+        except Exception as e:Clock.schedule_once(lambda dt:self.set_status('تغییر وضعیت موتور ناموفق: '+str(e)[:120],RED),0)
+    def refresh_auto_status(self,*_):
+        self.worker(self._auto_status_worker)
+    def _auto_status_worker(self):
+        try:
+            d=self.request('/api/auto/status')
+            msg=('فعال' if d.get('enabled') else 'متوقف')+' | موتور سرور: '+('در حال اجرا' if d.get('worker_alive') else 'در انتظار')+' | فقط مجازی'
+            Clock.schedule_once(lambda dt:self.set_status(msg,GREEN if d.get('enabled') and d.get('worker_alive') else YELLOW),0)
+        except Exception as e:Clock.schedule_once(lambda dt:self.set_status('دریافت وضعیت ناموفق: '+str(e)[:100],RED),0)
 
     def save_auto_settings(self,*_):
         try:
@@ -500,7 +519,7 @@ class RadarApp(App):
     def _save_auto_worker(self,payload):
         try:
             d=self.request('/api/auto/settings','POST',payload)
-            Clock.schedule_once(lambda dt:self.set_status('تنظیمات ربات آزمایشی ذخیره شد؛ اجرای خودکار هنوز فعال نشده است.',GREEN),0)
+            Clock.schedule_once(lambda dt:self.set_status('تنظیمات ذخیره شد؛ برای اجرا دکمه شروع معاملات خودکار را بزن.',GREEN),0)
         except Exception as e:Clock.schedule_once(lambda dt:self.set_status('ذخیره تنظیمات ناموفق: '+str(e)[:130],RED),0)
 
     # Independent fee settings menu, not embedded in wallet

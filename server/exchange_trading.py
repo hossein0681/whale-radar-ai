@@ -13,7 +13,7 @@ SUPPORTED_EXCHANGES = {
     "binance", "bybit", "okx", "kucoin", "kraken", "gateio", "mexc",
     "bitget", "coinex", "cryptocom"
 }
-LIVE_ENABLED = os.getenv("ENABLE_LIVE_TRADING", "false").strip().lower() == "true"
+LIVE_ENABLED = False  # Hard lock: this release is paper-trading only.
 LIVE_ACK = "I_UNDERSTAND_SPOT_TRADING_RISK"
 DB_PATH = os.getenv("DATABASE_PATH", "radar.db")
 
@@ -133,9 +133,9 @@ def account_balance(user_id, exchange_id):
 
 
 def save_auto_settings(user_id, data):
-    mode = str(data.get("mode", "paper")).lower()
-    if mode not in ("paper", "live"):
-        raise ExchangeError("حالت معامله نامعتبر است")
+    mode = "paper"
+    if str(data.get("mode", "paper")).lower() != "paper":
+        raise ExchangeError("در این نسخه فقط معاملات مجازی با کیف پول آزمایشی مجاز است")
     enabled = bool(data.get("enabled", False))
     try:
         size = float(data.get("order_size", 10))
@@ -179,6 +179,7 @@ def get_auto_settings(user_id):
 
 def place_spot_market_order(user_id, exchange_id, symbol, side, quote_amount,
                             live_ack=None):
+    raise ExchangeError("معاملات واقعی در این نسخه کاملاً غیرفعال است؛ فقط کیف پول مجازی مجاز است")
     if not LIVE_ENABLED:
         raise ExchangeError("ارسال سفارش واقعی از سمت سرور غیرفعال است")
     if live_ack != LIVE_ACK:

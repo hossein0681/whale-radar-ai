@@ -176,7 +176,9 @@ class RadarApp(App):
         except Exception as e:Clock.schedule_once(lambda dt:self.finish_error('تحلیل دسته‌بندی ناموفق: '+str(e)[:120]),0)
     def show_scan(self,d):
         self.busy=False;self.signal_map={x.get('symbol'):x for x in d.get('signals',[])}
-        self.filter_coins();self.set_status(f"دسته‌بندی {len(self.signal_map)} ارز آماده شد.",GREEN)
+        self.sort_key='growth_probability';self.category='ALL';self.filter_coins()
+        count=len(self.signal_map);requested=int(d.get('requested') or 200);errors=int(d.get('errors') or 0)
+        self.set_status(f"اسکن هوشمند تمام شد: {count} ارز تحلیل شد از {requested} | خطا: {errors}",GREEN if count else RED)
     def set_category(self,cat):
         self.category=cat;self.apply_filters()
     def sort_by(self,key):
@@ -189,19 +191,23 @@ class RadarApp(App):
             rows=[c for c in rows if self.signal_map.get(c.get('symbol','').upper()+'USDT',{}).get('signal','WAIT')==cat]
         key=getattr(self,'sort_key','market_cap')
         def val(c):
-            v=c.get({'growth':'change_24h','decline':'change_24h','volume':'volume_24h','market_cap':'market_cap'}[key])
+            if key in ('growth_probability','decline_probability'):
+                item=self.signal_map.get(c.get('symbol','').upper()+'USDT',{})
+                v=item.get(key,0)
+            else:
+                v=c.get({'growth':'change_24h','decline':'change_24h','volume':'volume_24h','market_cap':'market_cap'}[key])
             try:return float(v or 0)
             except Exception:return 0
-        rows.sort(key=val,reverse=(key!='decline'))
+        rows.sort(key=val,reverse=(key not in ('decline','decline_probability')))
         self.filtered=rows;self.render_page(True)
     def render_controls(self):
-        self.add_button('اسکن و دسته‌بندی ۲۰۰ ارز',YELLOW,(.04,.04,.04,1),38,fn=self.scan_market)
+        self.add_button('اسکن هوشمند ۲۰۰ ارز | اخبار + تکنیکال',YELLOW,(.04,.04,.04,1),42,fn=self.scan_market)
         row=BoxLayout(size_hint_y=None,height=36,spacing=dp(4))
         for label,cat in [('همه','ALL'),('فرصت خرید','BUY'),('فرصت فروش','SELL'),('منتظر بمان','WAIT')]:
             b=self.button(label,PANEL,GREEN if cat=='BUY' else RED if cat=='SELL' else YELLOW if cat=='WAIT' else WHITE);b.bind(on_press=lambda *_ , x=cat:self.set_category(x));row.add_widget(b)
         self.items.add_widget(row)
         row2=BoxLayout(size_hint_y=None,height=36,spacing=dp(4))
-        for label,key in [('بیشترین رشد','growth'),('بیشترین نزول','decline'),('حجم معاملات','volume'),('ارزش بازار','market_cap')]:
+        for label,key in [('احتمال رشد','growth_probability'),('احتمال ریزش','decline_probability'),('حجم معاملات','volume'),('ارزش بازار','market_cap')]:
             b=self.button(label,PANEL,YELLOW);b.bind(on_press=lambda *_ , x=key:self.sort_by(x));row2.add_widget(b)
         self.items.add_widget(row2)
     def render_page(self,reset=False):
@@ -214,23 +220,30 @@ class RadarApp(App):
         if self.visible_count<len(self.filtered):
             b=self.button('نمایش ارزهای بیشتر',YELLOW,(.04,.04,.04,1));b.size_hint_y=None;b.height=40;b.bind(on_press=lambda *_:self.render_page());self.more_button=b;self.items.add_widget(b)
     def add_coin_card(self,c):
-        row=BoxLayout(size_hint_y=None,height=dp(94),padding=dp(10),spacing=dp(10))
+        row=BoxLayout(size_hint_y=None,height=dp(116),padding=dp(10),spacing=dp(8))
         with row.canvas.before:
             Color(*PANEL); row._bg=RoundedRectangle(pos=row.pos,size=row.size,radius=[dp(13)])
         row.bind(pos=lambda w,v:setattr(w._bg,'pos',v),size=lambda w,v:setattr(w._bg,'size',v))
-        if c.get('image'):row.add_widget(AsyncImage(source=c['image'],size_hint=(None,None),size=(dp(44),dp(44))))
-        labels=BoxLayout(orientation='vertical')
+        if c.get('image'):row.add_widget(AsyncImage(source=c['image'],size_hint=(None,None),size=(dp(40),dp(40))))
+        labels=BoxLayout(orientation='vertical',spacing=dp(1))
         labels.add_widget(Label(text=fa(f"{c.get('name','')} ({c.get('symbol','')})"),font_name=FONT_NAME,color=WHITE,font_size=sp(10),halign='right'))
         try:ch=float(c.get('change_24h'));ct=f'{ch:+.2f}%';col=GREEN if ch>=0 else RED
         except Exception:ct='—';col=MUTED
-        price_label=Label(text=fa(f"قیمت {money(c.get('price'))} | تغییر ۲۴ساعته {ct}"),font_name=FONT_NAME,color=col,font_size=sp(9),halign='right')
+        price_label=Label(text=fa(f"قیمت {money(c.get('price'))} | تغییر ۲۴ساعته {ct}"),font_name=FONT_NAME,color=col,font_size=sp(8),halign='right')
         labels.add_widget(price_label);self.coin_price_labels[str(c.get('symbol','')).upper()]=price_label
         scan=self.signal_map.get(c.get('symbol','').upper()+'USDT')
         sig=scan.get('signal') if scan else None
-        st={'BUY':'فرصت خرید','SELL':'فرصت فروش','WAIT':'منتظر بمان'}.get(sig,'تحلیل نشده')
+        st={'BUY':'فرصت صعود','SELL':'ریسک ریزش','WAIT':'نیازمند تأیید'}.get(sig,'تحلیل نشده')
         sc=GREEN if sig=='BUY' else RED if sig=='SELL' else YELLOW if sig=='WAIT' else MUTED
         labels.add_widget(Label(text=fa('وضعیت: '+st),font_name=FONT_NAME,color=sc,font_size=sp(9),halign='right'))
-        row.add_widget(labels);b=self.button('تحلیل',YELLOW,(.04,.04,.04,1));b.size_hint_x=None;b.width=dp(66);b.bind(on_press=lambda *_ , coin=c:self.analyze_coin(coin));row.add_widget(b);self.items.add_widget(row)
+        if scan:
+            gp=int(scan.get('growth_probability',scan.get('score',50)) or 0)
+            dpct=int(scan.get('decline_probability',100-gp) or 0)
+            labels.add_widget(Label(text=fa(f'احتمال برآوردی رشد {gp}% | ریزش {dpct}% | امتیاز {scan.get("score",gp)}/100'),font_name=FONT_NAME,color=sc,font_size=sp(8),halign='right'))
+            headlines=scan.get('news_headlines') or []
+            news_text=('خبر: '+headlines[0][:65]) if headlines else 'خبر مرتبط کافی پیدا نشد؛ امتیاز خبر خنثی است'
+            labels.add_widget(Label(text=fa(news_text),font_name=FONT_NAME,color=MUTED,font_size=sp(7),halign='right'))
+        row.add_widget(labels);b=self.button('تحلیل',YELLOW,(.04,.04,.04,1));b.size_hint_x=None;b.width=dp(58);b.bind(on_press=lambda *_ , coin=c:self.analyze_coin(coin));row.add_widget(b);self.items.add_widget(row)
     def analyze_coin(self,c):
         if self.busy:return
         self.busy=True;self.selected_coin=c;self.set_status('در حال تحلیل '+c.get('name',''));self.worker(self._analysis_worker,c,getattr(self,'timeframe_days',1))

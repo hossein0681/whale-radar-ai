@@ -42,19 +42,19 @@ class _PGConnection:
         sql = str(query).strip()
         upper = sql.upper()
         if upper.startswith("PRAGMA TABLE_INFO("):
-            table = re.findall(r"PRAGMA\\s+table_info\\(([^)]+)\\)", sql, re.I)[0].strip().strip('"')
+            table = re.findall(r"PRAGMA\s+table_info\(([^)]+)\)", sql, re.I)[0].strip().strip('"')
             cur = self._conn.execute(
                 "SELECT column_name AS name FROM information_schema.columns "
                 "WHERE table_schema=current_schema() AND table_name=%s ORDER BY ordinal_position",
                 (table,))
             return _Cursor(cur)
-        sql = re.sub(r"^BEGIN\\s+IMMEDIATE$", "BEGIN", sql, flags=re.I)
-        sql = re.sub(r"INSERT\\s+OR\\s+IGNORE\\s+INTO", "INSERT INTO", sql, flags=re.I)
+        sql = re.sub(r"^BEGIN\s+IMMEDIATE$", "BEGIN", sql, flags=re.I)
+        sql = re.sub(r"INSERT\s+OR\s+IGNORE\s+INTO", "INSERT INTO", sql, flags=re.I)
         if upper.startswith("INSERT OR IGNORE"):
             sql += " ON CONFLICT DO NOTHING"
-        sql = re.sub(r"INTEGER\\s+PRIMARY\\s+KEY\\s+AUTOINCREMENT", "BIGSERIAL PRIMARY KEY", sql, flags=re.I)
-        sql = re.sub(r"\\bBLOB\\b", "BYTEA", sql, flags=re.I)
-        wants_id = bool(re.match(r"INSERT\\s+INTO\\s+positions\\b", sql, re.I)) and "RETURNING" not in sql.upper()
+        sql = re.sub(r"INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT", "BIGSERIAL PRIMARY KEY", sql, flags=re.I)
+        sql = re.sub(r"\bBLOB\b", "BYTEA", sql, flags=re.I)
+        wants_id = bool(re.match(r"INSERT\s+INTO\s+positions\b", sql, re.I)) and "RETURNING" not in sql.upper()
         if wants_id:
             sql += " RETURNING id"
         sql = sql.replace("?", "%s")

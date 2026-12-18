@@ -65,12 +65,15 @@ def ticker_price(symbol):
     if p is None: raise ValueError('Price not found')
     return float(p)
 
-def klines(symbol, limit=100):
-    cid=coin_id(symbol); d=cg_get(f'/coins/{cid}/market_chart',{'vs_currency':'usd','days':'1'})
-    vals=[float(p[1]) for p in d.get('prices',[]) if len(p)>=2]
-    sampled=vals[::3]
-    if vals and (not sampled or sampled[-1]!=vals[-1]): sampled.append(vals[-1])
-    return sampled[-limit:]
+def ohlc_candles(symbol, days=1, limit=100):
+    cid=coin_id(symbol)
+    days=int(days)
+    if days not in (1,7,14,30,90,180,365): days=1
+    rows=cg_get(f'/coins/{cid}/ohlc',{'vs_currency':'usd','days':str(days)})
+    return [[float(v) for v in row[:5]] for row in rows if isinstance(row,list) and len(row)>=5][-limit:]
+
+def klines(symbol, limit=100, days=1):
+    return [c[4] for c in ohlc_candles(symbol,days,limit)]
 
 def ema_series(values, period):
     if not values: return []
@@ -78,8 +81,9 @@ def ema_series(values, period):
     for v in values[1:]: out.append(a*float(v)+(1-a)*out[-1])
     return out
 
-def analyze(symbol):
-    closes=klines(symbol)
+def analyze(symbol, days=1):
+    candles=ohlc_candles(symbol,days)
+    closes=[c[4] for c in candles]
     if len(closes)<30: raise ValueError(f'Not enough price samples ({len(closes)})')
     e20s=ema_series(closes,20); e50s=ema_series(closes,50)
     changes=[b-a for a,b in zip(closes[-15:-1],closes[-14:])]
@@ -109,7 +113,7 @@ def analyze(symbol):
         reason='丿賱丕蹖賱 賮卮丕乇 賮乇賵卮: '+'貨 '.join(negatives)+'.'
     else:
         reason='賴賳賵夭 鬲兀蹖蹖丿 讴丕賮蹖 賵噩賵丿 賳丿丕乇丿. 賳卮丕賳賴鈥屬囏й� 賲孬亘鬲: '+'貨 '.join(positives[:2])+' | 賳卮丕賳賴鈥屬囏й� 賲賳賮蹖: '+'貨 '.join(negatives[:2])+'.'
-    return {'symbol':symbol,'price':price,'rsi':round(rsi,2),'ema20':round(e20,8),'ema50':round(e50,8),'macd':round(macd,8),'score':score,'signal':signal,'signal_fa':{'BUY':'賮乇氐鬲 禺乇蹖丿','SELL':'賮乇氐鬲 賮乇賵卮','WAIT':'賲賳鬲馗乇 亘賲丕賳'}[signal],'reason':reason,'factors':[{'text':t,'positive':ok} for t,ok in factors],'data_source':'CoinGecko','timeframe':'賳賲賵賳賴鈥屬囏й� 賯蹖賲鬲 蹖讴鈥屫辟堌操囏� 賳賴 讴賳丿賱 OHLC','prices':closes,'ema20_series':e20s,'ema50_series':e50s}
+    return {'symbol':symbol,'price':price,'rsi':round(rsi,2),'ema20':round(e20,8),'ema50':round(e50,8),'macd':round(macd,8),'score':score,'signal':signal,'signal_fa':{'BUY':'賮乇氐鬲 禺乇蹖丿','SELL':'賮乇氐鬲 賮乇賵卮','WAIT':'賲賳鬲馗乇 亘賲丕賳'}[signal],'reason':reason,'factors':[{'text':t,'positive':ok} for t,ok in factors],'data_source':'CoinGecko','timeframe':'賳賲賵賳賴鈥屬囏й� 賯蹖賲鬲 蹖讴鈥屫辟堌操囏� 賳賴 讴賳丿賱 OHLC','prices':closes,'ema20_series':e20s,'ema50_series':e50s,'candles':candles,'timeframe_days':days}
 
 def fee_rate(data, key, default):
     try: v=float(data.get(key,default))
@@ -148,7 +152,8 @@ def coins_endpoint():
 def single_analysis(symbol):
     symbol=str(symbol).upper()
     try:
-        refresh_coin_list(); result=analyze(symbol)
+        refresh_coin_list(); days=int(request.args.get('days','1')); days=days if days in (1,7,14,30,90,180,365) else 1
+        result=analyze(symbol,days)
         row=next((x for x in COIN_ROWS if x['symbol']+'USDT'==symbol),None)
         if row: result.update(name=row['name'],image=row['image'])
         return jsonify(result)

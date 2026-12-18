@@ -8,6 +8,7 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
 from kivy.uix.button import Button
+from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.textinput import TextInput
 from kivy.uix.scrollview import ScrollView
 from kivy.core.window import Window
@@ -61,6 +62,10 @@ def signed_money(v):
 
 def field(hint,value=''):
     return TextInput(text=str(value),hint_text=fa(hint),multiline=False,size_hint_y=None,height=42,font_name=FONT_NAME,font_size=sp(12),background_color=PANEL,foreground_color=WHITE,cursor_color=YELLOW)
+
+class CoinCard(ButtonBehavior, BoxLayout):
+    """Entire market card opens the selected coin's dedicated analysis page."""
+    pass
 
 class CandleChart(Widget):
     def __init__(self,candles,**kw):
@@ -220,7 +225,7 @@ class RadarApp(App):
         if self.visible_count<len(self.filtered):
             b=self.button('نمایش ارزهای بیشتر',YELLOW,(.04,.04,.04,1));b.size_hint_y=None;b.height=40;b.bind(on_press=lambda *_:self.render_page());self.more_button=b;self.items.add_widget(b)
     def add_coin_card(self,c):
-        row=BoxLayout(size_hint_y=None,height=dp(116),padding=dp(10),spacing=dp(8))
+        row=CoinCard(size_hint_y=None,height=dp(116),padding=dp(10),spacing=dp(8))
         with row.canvas.before:
             Color(*PANEL); row._bg=RoundedRectangle(pos=row.pos,size=row.size,radius=[dp(13)])
         row.bind(pos=lambda w,v:setattr(w._bg,'pos',v),size=lambda w,v:setattr(w._bg,'size',v))
@@ -243,7 +248,11 @@ class RadarApp(App):
             headlines=scan.get('news_headlines') or []
             news_text=('خبر: '+headlines[0][:65]) if headlines else 'خبر مرتبط کافی پیدا نشد؛ امتیاز خبر خنثی است'
             labels.add_widget(Label(text=fa(news_text),font_name=FONT_NAME,color=MUTED,font_size=sp(7),halign='right'))
-        row.add_widget(labels);b=self.button('تحلیل',YELLOW,(.04,.04,.04,1));b.size_hint_x=None;b.width=dp(58);b.bind(on_press=lambda *_ , coin=c:self.analyze_coin(coin));row.add_widget(b);self.items.add_widget(row)
+        row.add_widget(labels)
+        hint=Label(text=fa('مشاهده\nتحلیل  ›'),font_name=FONT_NAME,color=YELLOW,font_size=sp(9),halign='center',valign='middle',size_hint_x=None,width=dp(54))
+        row.add_widget(hint)
+        row.bind(on_press=lambda *_ , coin=c:self.analyze_coin(coin))
+        self.items.add_widget(row)
     def analyze_coin(self,c):
         if self.busy:return
         self.busy=True;self.selected_coin=c;self.set_status('در حال تحلیل '+c.get('name',''));self.worker(self._analysis_worker,c,getattr(self,'timeframe_days',1))

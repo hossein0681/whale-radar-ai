@@ -390,7 +390,35 @@ def _scan_news_sentiment(row, news_items):
 
 
 def _scan_coin_market_series(row):
-    """Prefer Binance hourly candles; fall back to CoinGecko market history."""
+    """Use CoinGecko market history as the canonical source for scan candles."""
+    cid=str(row.get('id') or '')
+    if not cid:
+        raise ValueError('CoinGecko coin id is missing')
+    now_ts=time.time()
+    with CG_SCAN_CACHE_LOCK:
+        cached=CG_SCAN_CACHE.get(cid)
+        if cached and now_ts-cached[0]<600:
+            return cached[1],cached[2],'CoinGecko'
+    payload=cg_get(f'/coins/{cid}/market_chart', {'vs_currency':'usd','days':'7'})
+    prices=payload.get('prices') or []
+    volumes=payload.get('total_volumes') or []
+    closes=[float(item[1]) for item in prices if isinstance(item,list) and len(item)>1]
+    volume_values=[float(item[1]) for item in volumes if isinstance(item,list) and len(item)>1]
+    if len(closes)<55 or len(volume_values)<2:
+        raise ValueError('CoinGecko history insufficient')
+    if len(volume_values)<len(closes):
+        volume_values=([volume_values[0]]*(len(closes)-len(volume_values)))+volume_values
+    elif len(volume_values)>len(closes):
+        volume_values=volume_values[-len(closes):]
+    closes=closes[-100:]
+    volume_values=volume_values[-100:]
+    with CG_SCAN_CACHE_LOCK:
+        CG_SCAN_CACHE[cid]=(now_ts,closes,volume_values)
+    return closes,volume_values,'CoinGecko'
+
+
+def _scan_coin_market_series(row):
+    """Use CoinGecko market history as the canonical source for scan candles."""
     symbol=str(row.get('symbol') or '').upper()+'USDT'
     try:
         response=HTTP.get(BINANCE_DATA_BASE+'/klines',

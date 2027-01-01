@@ -322,6 +322,8 @@ SCAN_LOCK=threading.Lock()
 NEWS_CACHE={'at':0,'items':[]}
 NEWS_LOCK=threading.Lock()
 BINANCE_DATA_BASE='https://data-api.binance.vision/api/v3'
+CG_SCAN_CACHE={}
+CG_SCAN_CACHE_LOCK=threading.Lock()
 
 
 def _scan_ema(values, period):
@@ -387,17 +389,38 @@ def _scan_news_sentiment(row, news_items):
     return round(score,1),matched
 
 
+def _scan_coin_market_series(row):
+    """Use CoinGecko market history as the canonical source for scan candles."""
+    cid=str(row.get('id') or '')
+    if not cid:
+        raise ValueError('CoinGecko coin id is missing')
+    now_ts=time.time()
+    with CG_SCAN_CACHE_LOCK:
+        cached=CG_SCAN_CACHE.get(cid)
+        if cached and now_ts-cached[0]<600:
+            return cached[1],cached[2],'CoinGecko'
+    payload=cg_get(f'/coins/{cid}/market_chart', {'vs_currency':'usd','days':'7'})
+    prices=payload.get('prices') or []
+    volumes=payload.get('total_volumes') or []
+    closes=[float(item[1]) for item in prices if isinstance(item,list) and len(item)>1]
+    volume_values=[float(item[1]) for item in volumes if isinstance(item,list) and len(item)>1]
+    if len(closes)<55 or len(volume_values)<2:
+        raise ValueError('CoinGecko history insufficient')
+    if len(volume_values)<len(closes):
+        volume_values=([volume_values[0]]*(len(closes)-len(volume_values)))+volume_values
+    elif len(volume_values)>len(closes):
+        volume_values=volume_values[-len(closes):]
+    closes=closes[-100:]
+    volume_values=volume_values[-100:]
+    with CG_SCAN_CACHE_LOCK:
+        CG_SCAN_CACHE[cid]=(now_ts,closes,volume_values)
+    return closes,volume_values,'CoinGecko'
+
+
 def _analyze_scan_coin(row, news_items):
-    symbol=str(row.get('symbol') or '').upper()+'USDT'
-    url=BINANCE_DATA_BASE+'/klines'
-    response=requests.get(url,params={'symbol':symbol,'interval':'1h','limit':100},timeout=18,
-                          headers={'User-Agent':'WHALE-RADAR-AI/3.1'})
-    response.raise_for_status()
-    candles=response.json()
-    if not isinstance(candles,list) or len(candles)<55:
+    closes,volumes,data_source=_scan_coin_market_series(row)
+    if len(closes)<55:
         raise ValueError('داده کندل کافی نیست')
-    closes=[float(c[4]) for c in candles]
-    volumes=[float(c[5]) for c in candles]
     price=closes[-1]; ema20=_scan_ema(closes,20)[-1]; ema50=_scan_ema(closes,50)[-1]
     ema12=_scan_ema(closes,12); ema26=_scan_ema(closes,26)
     macd_line=[a-b for a,b in zip(ema12,ema26)]
@@ -436,13 +459,14 @@ def _analyze_scan_coin(row, news_items):
     reasons.append('MACD مثبت' if macd_hist>0 else 'MACD منفی')
     reasons.append(f'قدرت حجم {volume_ratio:.2f} برابر میانگین')
     reasons.append('احساس اخبار مثبت‌تر است' if news_score>55 else 'احساس اخبار منفی‌تر است' if news_score<45 else 'اخبار مرتبط خنثی یا ناکافی است')
-    return {'symbol':symbol,'name':row.get('name'),'image':row.get('image'),'price':price,
+    return {'symbol':str(row.get('symbol') or '').upper()+'USDT','name':row.get('name'),'image':row.get('image'),'price':price,
             'change_24h':day_change,'market_cap':row.get('market_cap'),'volume_24h':row.get('volume_24h'),
             'score':growth,'growth_probability':growth,'decline_probability':decline,'signal':signal,'signal_fa':signal_fa,
             'technical_score':round(technical,1),'news_score':news_score,'rsi':round(rsi,1),
             'ema20':ema20,'ema50':ema50,'macd_histogram':macd_hist,'momentum_24h':round(momentum,2),
             'volume_ratio':round(volume_ratio,2),'news_headlines':headlines,
-            'reason':'؛ '.join(reasons),'method':'technical_news_sentiment_v1','timeframe':'1h','news_source':'CryptoCompare'}
+            'reason':'؛ '.join(reasons),'method':'technical_news_sentiment_v1','timeframe':'1h',
+            'news_source':'CryptoCompare','market_data_source':data_source}
 
 
 @app.get('/api/scan')

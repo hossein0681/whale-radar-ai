@@ -417,44 +417,6 @@ def _scan_coin_market_series(row):
     return closes,volume_values,'CoinGecko'
 
 
-ef _scan_coin_market_series(row):
-    """Use CoinGecko market history as the canonical source for scan candles."""
-    symbol=str(row.get('symbol') or '').upper()+'USDT'
-    try:
-        response=HTTP.get(BINANCE_DATA_BASE+'/klines',
-                          params={'symbol':symbol,'interval':'1h','limit':100},
-                          timeout=18,headers={'User-Agent':'WHALE-RADAR-AI/3.1'})
-        response.raise_for_status()
-        candles=response.json()
-        if isinstance(candles,list) and len(candles)>=55:
-            return ([float(c[4]) for c in candles],
-                    [float(c[5]) for c in candles], 'Binance')
-        raise ValueError('Binance returned insufficient candle data')
-    except Exception as binance_error:
-        cid=str(row.get('id') or '') or coin_id(symbol)
-        now_ts=time.time()
-        with CG_SCAN_CACHE_LOCK:
-            cached=CG_SCAN_CACHE.get(cid)
-            if cached and now_ts-cached[0]<600:
-                return cached[1],cached[2],'CoinGecko'
-        payload=cg_get(f'/coins/{cid}/market_chart',
-                       {'vs_currency':'usd','days':'7'})
-        prices=payload.get('prices') or []
-        volumes=payload.get('total_volumes') or []
-        closes=[float(item[1]) for item in prices if isinstance(item,list) and len(item)>1]
-        volume_values=[float(item[1]) for item in volumes if isinstance(item,list) and len(item)>1]
-        if len(closes)<55 or len(volume_values)<2:
-            raise ValueError(f'Binance unavailable ({str(binance_error)[:80]}); CoinGecko history insufficient')
-        if len(volume_values)<len(closes):
-            volume_values=([volume_values[0]]*(len(closes)-len(volume_values)))+volume_values
-        elif len(volume_values)>len(closes):
-            volume_values=volume_values[-len(closes):]
-        closes=closes[-100:]; volume_values=volume_values[-100:]
-        with CG_SCAN_CACHE_LOCK:
-            CG_SCAN_CACHE[cid]=(now_ts,closes,volume_values)
-        return closes,volume_values,'CoinGecko'
-
-
 def _analyze_scan_coin(row, news_items):
     closes,volumes,data_source=_scan_coin_market_series(row)
     if len(closes)<55:
